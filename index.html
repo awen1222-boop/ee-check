@@ -1654,6 +1654,35 @@
             renderReports();
             updateStepperUI();
         }
+
+        function renderQuickTags() {
+            const proj = getCurrentProject();
+            const bt = proj.boardType || 'rfpc';
+            const cfg = STAGE_CONFIG[currentStage];
+            const tags = bt === 'pcb' ? cfg.quickTagsPcb : cfg.quickTagsRfpc;
+            const container = document.getElementById('quickTagsContainer');
+            if (!container) return;
+
+            container.innerHTML = tags.map(tag => `
+                <button type="button" onclick="appendQuickTag('${escapeHtml(tag)}')"
+                    class="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-300 transition-colors cursor-pointer">
+                    + ${escapeHtml(tag)}
+                </button>
+            `).join('');
+        }
+
+        function appendQuickTag(tag) {
+            const paramEl = document.getElementById('paramNotes');
+            const proj = getCurrentProject();
+            if (!paramEl || !proj) return;
+            const cur = paramEl.value.trim();
+            if (cur.includes(tag)) return;
+            paramEl.value = cur ? `${cur}、${tag}` : tag;
+            proj.notesByStage[currentStage] = paramEl.value;
+            scheduleProjectSync();
+        }
+        window.appendQuickTag = appendQuickTag;
+
         // --- 6. 檔案上傳與管理（支援 PDF、圖片與板廠 Excel DFM 含附圖解析） ---
         function detectLayerFromName(name) {
             const n = name.toLowerCase();
@@ -1971,6 +2000,24 @@
             }
         }
 
+        async function startAnalysis() {
+            if (isAnalyzing) return;
+            const proj = getCurrentProject();
+            const files = proj.filesByStage[currentStage] || [];
+            const bt = proj.boardType || 'rfpc';
+            const btDesc = bt === 'pcb' ? 'PCB (一般剛性硬板)' : 'RFPC (軟硬結合板 / 指紋模組軟板)';
+            const isProd = currentStage === 'production';
+            const enabledRules = getActiveRules(currentStage).filter(r => r.enabled);
+
+            if (files.length === 0) {
+                showToast('請先拖曳至少 1 個圖檔或 DFM 檔案再開始檢查', 'warning');
+                return;
+            }
+            if (enabledRules.length === 0) {
+                showToast('目前至少需啟用 1 條 Check List 規則才能檢查', 'warning');
+                return;
+            }
+
             // 僅擷取屬於「當前專案 (proj.id)」的真實檔案，嚴格防止與其他專案混淆
             const realFilesWithData = files.filter(f => {
                 if (f.isSample) return false;
@@ -1989,6 +2036,46 @@
 
             const paramEl = document.getElementById('paramNotes');
             if (paramEl) proj.notesByStage[currentStage] = paramEl.value;
+
+            const btn = document.getElementById('analyzeBtn');
+            const progContainer = document.getElementById('progressContainer');
+            const progBar = document.getElementById('progressBar');
+            const progStatus = document.getElementById('progressStatus');
+            const progPercent = document.getElementById('progressPercent');
+
+            function updateProgress(pct, text) {
+                if (progBar) progBar.style.width = `${pct}%`;
+                if (progPercent) progPercent.textContent = `${pct}%`;
+                if (progStatus) progStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${escapeHtml(text)}`;
+            }
+
+            isAnalyzing = true;
+            updateStepperUI();
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-not-allowed');
+            progContainer.classList.remove('hidden');
+            progContainer.classList.add('flex');
+
+            try {
+                // 若清單中只有範例檔，走示範掃描（不消耗 API 額度）
+                if (realFilesWithData.length === 0) {
+                    const hasNonSample = files.some(f => !f.isSample);
+                    if (hasNonSample) {
+                        throw new Error('重新整理網頁後需重新拖入原始檔案，才能將圖檔送交 AI 分析。');
+                    }
+                    updateProgress(35, `示範模式：掃描 ${bt.toUpperCase()} 範例圖檔...`);
+                    await new Promise(r => setTimeout(r, 600));
+                    updateProgress(85, '彙整範例審查結果...');
+                    await new Promise(r => setTimeout(r, 500));
+                    const nowStr = new Date().toTimeString().slice(0, 8);
+                    proj.lastScanTimeByStage[currentStage] = `${nowStr} (範例)`;
+                    document.getElementById('lastScanTime').textContent = `上次掃描：${proj.lastScanTimeByStage[currentStage]}`;
+                    renderTabs();
+                    renderReports();
+                    showToast('示範模式掃描完成！拖入真實 PDF、截圖或 Excel DFM 後將呼叫 Gemini AI 實際審查。', 'info');
+                    return;
+                }
+
                 updateProgress(20, `打包本專案 ${realFilesWithData.length} 份檔案${sameProjectDesignFiles.length > 0 ? `（含本專案設計 Layout ${sameProjectDesignFiles.length} 份交叉比對）` : ''}與 ${enabledRules.length} 條 ${bt.toUpperCase()} 規範...`);
 
                 const stageName = isProd ? '生產階段（板廠 DFM EQ / 機構單板圖 / 連板圖）' : '設計階段（PADS PCB Layout / Gerber 各層檢查）';
