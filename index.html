@@ -766,6 +766,35 @@
                             class="w-full rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none px-3 py-2 text-xs font-mono text-slate-900">
                     </div>
                     <div class="flex flex-col gap-1.5">
+                        <label for="vaultSetPwdInput" class="text-xs font-semibold text-slate-700">自訂解鎖密碼（至少 4 碼）</label>
+                        <input type="password" id="vaultSetPwdInput" placeholder="之後開啟網頁輸入此密碼即可解鎖"
+                            onkeydown="if(event.key==='Enter') saveEncryptedApiKey()"
+                            class="w-full rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none px-3 py-2 text-sm text-slate-900">
+                    </div>
+                    <button type="button" onclick="saveEncryptedApiKey()"
+                        class="w-full py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span>加密儲存並啟用</span>
+                    </button>
+                </div>
+
+                <!-- 區塊 C：已解鎖時的操作按鈕 -->
+                <div id="vaultUnlockedActions" class="hidden flex-col gap-2">
+                    <button type="button" onclick="lockApiKeyVault()"
+                        class="w-full py-2.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors cursor-pointer flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-lock"></i>
+                        <span>立即鎖定 API Key</span>
+                    </button>
+                    <button type="button" onclick="clearApiKeyVault()"
+                        class="w-full py-2 rounded-xl text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-colors cursor-pointer flex items-center justify-center gap-2">
+                        <i class="fa-regular fa-trash-can"></i>
+                        <span>清除儲存的金鑰</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- API Key 未輸入 / 未解鎖提醒 Modal（按下開始檢查前攔截提醒） -->
     <div id="apiKeyReminderModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
         <div class="bg-white border border-slate-200 rounded-2xl w-full max-w-sm flex flex-col shadow-2xl overflow-hidden">
@@ -983,7 +1012,6 @@
         };
 
         const RESOLVED_TAB_NAME = '已完成修改';
-        const LOCAL_GLOBAL_RULES_KEY = 'pcb_checker_global_rules_v1';
 
         // --- 2. 應用程式狀態管理 ---
         function cloneData(obj) {
@@ -998,17 +1026,8 @@
             };
         }
 
-        // 全域共用規則庫（只分 RFPC 與 PCB，不分專案）
-        let globalRulesByBoardType = (() => {
-            try {
-                const saved = localStorage.getItem(LOCAL_GLOBAL_RULES_KEY);
-                if (saved) {
-                    const parsed = JSON.parse(saved);
-                    if (parsed && parsed.rfpc && parsed.pcb) return parsed;
-                }
-            } catch (e) {}
-            return createDefaultRulesByBoardType();
-        })();
+        // 全域共用規則庫（只分 RFPC 與 PCB，不分專案，由 Firebase 雲端同步）
+        let globalRulesByBoardType = createDefaultRulesByBoardType();
 
         function createDefaultProjects() {
             const now = Date.now();
@@ -1217,9 +1236,6 @@
         }
 
         async function persistGlobalRulesToCloud() {
-            try {
-                localStorage.setItem(LOCAL_GLOBAL_RULES_KEY, JSON.stringify(globalRulesByBoardType));
-            } catch (e) {}
             if (!db || !currentUser) return;
             try {
                 setCloudStatus('saving', '同步規則中...');
@@ -1236,9 +1252,6 @@
         }
 
         function scheduleGlobalRulesSync() {
-            try {
-                localStorage.setItem(LOCAL_GLOBAL_RULES_KEY, JSON.stringify(globalRulesByBoardType));
-            } catch (e) {}
             if (!db || !currentUser) return;
             clearTimeout(saveGlobalRulesTimer);
             saveGlobalRulesTimer = setTimeout(() => {
@@ -1332,9 +1345,6 @@
                         const data = docSnap.data();
                         if (data?.rulesByBoardType?.rfpc && data?.rulesByBoardType?.pcb) {
                             globalRulesByBoardType = data.rulesByBoardType;
-                            try {
-                                localStorage.setItem(LOCAL_GLOBAL_RULES_KEY, JSON.stringify(globalRulesByBoardType));
-                            } catch (e) {}
                             updateRuleCounts();
                             const modal = document.getElementById('rulesModal');
                             if (modal && !modal.classList.contains('hidden')) {
@@ -2351,6 +2361,15 @@ ${excelTextSections.length > 0 ? `【板廠 DFM Excel 解析文字內容（請�
 ${rulesText}
 
 請仔細檢視附上的每份圖片、PDF 與 Excel 內嵌附圖，針對「本專案專屬注意規格」、板廠 DFM 問題與全域規則逐項列出審查結果（layer 欄位請優先從 [${validCategories.join(', ')}] 中選擇最對應的類別）。`;
+
+                const parts = [{ text: userPrompt }];
+
+                // 1. 附加目前階段的檔案（圖片 / PDF / Excel DFM 內嵌附圖）
+                for (const f of realFilesWithData) {
+                    const cached = fileBinaryCache.get(f.id);
+                    if (!cached || cached.projectId !== proj.id) continue;
+                    if (cached.kind === 'excel') {
+                        (cached.extractedImages || []).forEach((img, idx) => {
                             parts.push({ text: `[板廠 DFM Excel「${f.name}」內嵌附圖 #${idx + 1}：${img.name}]` });
                             parts.push({
                                 inlineData: {
