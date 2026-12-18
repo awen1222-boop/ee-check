@@ -3,11 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PCB Check Layout — AI 雙階段檢查工具 (V261218A)</title>
+    <title>PCB Check Layout — AI 雙階段檢查工具 (V261218B)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- SheetJS (解析板廠 Excel DFM 文字) & JSZip (自動擷取 .xlsx 內嵌附圖) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -71,7 +74,7 @@
                             PCB Check Layout
                         </h1>
                         <span id="appVersionBadge" class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] font-bold shrink-0">
-                            V261218A
+                            V261218B
                         </span>
                     </div>
                     <p class="text-[11px] text-slate-500 truncate">
@@ -182,7 +185,7 @@
                 </p>
                 <div class="pt-2 border-t border-blue-200/70 flex items-center justify-between text-[10px] font-mono text-slate-500">
                     <span>版本編碼</span>
-                    <span class="font-bold text-blue-700">V261218A</span>
+                    <span class="font-bold text-blue-700">V261218B</span>
                 </div>
             </div>
         </aside>
@@ -375,7 +378,7 @@
                         <div id="dropzone"
                              class="group border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50 hover:bg-blue-50/50 rounded-xl p-4 text-center transition-all cursor-pointer"
                              onclick="document.getElementById('fileInput').click()">
-                            <input type="file" id="fileInput" multiple accept=".pdf,image/png,image/jpeg,image/webp" class="hidden" onchange="handleFiles(this.files); this.value='';">
+                            <input type="file" id="fileInput" multiple accept=".pdf,.xlsx,.xls,.csv,image/png,image/jpeg,image/webp" class="hidden" onchange="handleFiles(this.files); this.value='';">
                             <div class="w-10 h-10 rounded-full bg-white border border-slate-200 shadow-sm mx-auto mb-2 flex items-center justify-center group-hover:scale-105 transition-transform">
                                 <i id="dropzoneIcon" class="fa-solid fa-cloud-arrow-up text-lg text-blue-600"></i>
                             </div>
@@ -396,6 +399,12 @@
                             <ul id="fileList" class="flex flex-col gap-2 max-h-52 overflow-y-auto pr-1">
                                 <!-- 由 JS 動態渲染 -->
                             </ul>
+                        </div>
+
+                        <!-- 生產階段專屬：本專案 Layout 交叉比對狀態提示（確保不與其他專案混淆） -->
+                        <div id="dfmCrossRefBanner" class="hidden rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2 text-[11px] text-amber-800 flex items-start gap-2">
+                            <i class="fa-solid fa-link text-amber-600 mt-0.5 shrink-0"></i>
+                            <span id="dfmCrossRefText" class="leading-relaxed"></span>
                         </div>
 
                         <!-- 補充關鍵參數 + 快速標籤 -->
@@ -786,8 +795,8 @@
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // 工具版次編碼（26年 12月 18日 A版）
-        const APP_VERSION = 'V261218A';
+        // 工具版次編碼（26年 12月 18日 B版）
+        const APP_VERSION = 'V261218B';
 
         // =====================================================================
         // [GitHub Pages 部署設定區]
@@ -939,14 +948,14 @@
             },
             production: {
                 leftTitle: '機構與 DFM 文件預覽',
-                dropzoneTitle: '丟入資料：機構單板圖 / 連板圖 / 板廠 DFM',
-                dropzoneSubtitle: '支援 Panelization 連板圖、V-Cut/郵票孔、EQ 報告 PDF',
+                dropzoneTitle: '丟入資料：板廠 Excel DFM (.xlsx) / 機構單板圖 / 連板圖',
+                dropzoneSubtitle: '支援 Excel (.xlsx 自動擷取問題文字與內嵌附圖)、PDF 與截圖',
                 paramPlaceholder: '例：V-Cut 連板 2x3、含 5mm 工藝邊、板厚 1.6mm ±10%、公差 ±0.1mm...',
                 quickTagsRfpc: ['Underfill 點膠', 'SUS 鋼片 <=5Ω', 'EMI 開窗 >=3mm²', 'PPID 同面 SMT', '含工藝邊', '板廠 EQ'],
                 quickTagsPcb: ['V-Cut 連板', '郵票孔', '含 5mm 工藝邊', '雙面 Fiducial Mark', '板厚 1.6mm', 'ENIG 表面處理'],
                 analyzeBtnText: '開始檢查（生產）',
                 reportTitle: '建議修改分析報告（生產階段）',
-                tipHtml: '上傳連板圖與板廠 EQ 報告時，建議一併填入板厚、分板方式或鋼片接地要求，AI 會交叉比對機構干涉與應力風險。',
+                tipHtml: '板廠若提供 Excel (.xlsx) DFM 報告，請直接拖入上傳區（系統會自動讀取所有問題與內嵌附圖）；若為舊版 .xls 建議先另存成 .xlsx 或 PDF，並搭配「同專案」設計階段的 Layout 圖檔一起交叉比對。',
                 categories: ['全部', '機構單板圖', '連板圖', '板廠 DFM']
             }
         };
@@ -1130,7 +1139,9 @@
                         layer: f.layer,
                         size: f.size,
                         type: f.type,
-                        isSample: Boolean(f.isSample)
+                        isSample: Boolean(f.isSample),
+                        excelSheetCount: f.excelSheetCount || 0,
+                        excelImageCount: f.excelImageCount || 0
                     }));
                 }
             });
@@ -1613,6 +1624,29 @@
             const scanLabel = proj.lastScanTimeByStage?.[stage] || '尚未掃描';
             document.getElementById('lastScanTime').textContent = `上次掃描：${scanLabel}`;
 
+            // 更新生產階段「本專案設計階段 Layout 關聯狀態」橫幅
+            const crossRefBanner = document.getElementById('dfmCrossRefBanner');
+            const crossRefText = document.getElementById('dfmCrossRefText');
+            if (crossRefBanner && crossRefText) {
+                if (isProd) {
+                    const designRealFiles = (proj.filesByStage.design || []).filter(f => {
+                        if (f.isSample) return false;
+                        const cached = fileBinaryCache.get(f.id);
+                        return cached && cached.projectId === proj.id;
+                    });
+                    crossRefBanner.classList.remove('hidden');
+                    crossRefBanner.classList.add('flex');
+                    if (designRealFiles.length > 0) {
+                        crossRefText.innerHTML = `<strong>專案隔離比對就緒：</strong>分析 DFM 時將自動關聯本專案「${escapeHtml(proj.name)} (${escapeHtml(proj.rev)})」設計階段的 <strong>${designRealFiles.length} 份 Layout 圖檔</strong>進行交叉確認，不會與其他專案混淆。`;
+                    } else {
+                        crossRefText.innerHTML = `<strong>專案隔離提示：</strong>目前本專案「設計階段」尚未載入真實 Layout 圖檔。若需 AI 交叉核對板廠 DFM 問題與線路圖，可先切回本專案「設計階段」拖入 Gerber/Layout 圖檔（系統僅讀取本專案圖檔）。`;
+                    }
+                } else {
+                    crossRefBanner.classList.add('hidden');
+                    crossRefBanner.classList.remove('flex');
+                }
+            }
+
             updateRuleCounts();
             renderQuickTags();
             renderFileList();
@@ -1620,42 +1654,12 @@
             renderReports();
             updateStepperUI();
         }
-
-        function renderQuickTags() {
-            const container = document.getElementById('quickTagsContainer');
-            if (!container) return;
-            const proj = getCurrentProject();
-            const bt = proj.boardType || 'rfpc';
-            const cfg = STAGE_CONFIG[currentStage];
-            const tags = bt === 'pcb' ? cfg.quickTagsPcb : cfg.quickTagsRfpc;
-            container.innerHTML = tags.map(tag => `
-                <button type="button" onclick="appendQuickTag('${escapeHtml(tag)}')"
-                    class="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-200 transition-colors cursor-pointer">
-                    + ${escapeHtml(tag)}
-                </button>
-            `).join('');
-        }
-
-        function appendQuickTag(tag) {
-            const proj = getCurrentProject();
-            const el = document.getElementById('paramNotes');
-            const current = el.value.trim();
-            if (current.includes(tag)) {
-                showToast(`已包含「${tag}」`, 'info');
-                return;
-            }
-            el.value = current ? `${current}、${tag}` : tag;
-            proj.notesByStage[currentStage] = el.value;
-            scheduleProjectSync();
-        }
-        window.appendQuickTag = appendQuickTag;
-
-        // --- 6. 檔案上傳與管理 ---
+        // --- 6. 檔案上傳與管理（支援 PDF、圖片與板廠 Excel DFM 含附圖解析） ---
         function detectLayerFromName(name) {
             const n = name.toLowerCase();
             if (currentStage === 'production') {
+                if (n.endsWith('.xlsx') || n.endsWith('.xls') || n.endsWith('.csv') || n.includes('dfm') || n.includes('eq') || n.includes('板廠')) return '板廠 DFM';
                 if (n.includes('panel') || n.includes('連板') || n.includes('拼板') || n.includes('v-cut') || n.includes('郵票')) return '連板圖';
-                if (n.includes('dfm') || n.includes('eq') || n.includes('板廠')) return '板廠 DFM';
                 return '機構單板圖';
             }
             if (n.includes('mask') || n.includes('sm') || n.includes('防焊')) return 'Solder Mask';
@@ -1678,6 +1682,68 @@
             });
         }
 
+        function readFileAsArrayBuffer(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        function getMimeFromFilename(filename) {
+            const lower = filename.toLowerCase();
+            if (lower.endsWith('.png')) return 'image/png';
+            if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+            if (lower.endsWith('.webp')) return 'image/webp';
+            if (lower.endsWith('.gif')) return 'image/gif';
+            return null;
+        }
+
+        // 解析板廠 Excel DFM 檔案：擷取所有工作表文字 + .xlsx 內嵌附圖
+        async function parseExcelDfmFile(file) {
+            const arrayBuffer = await readFileAsArrayBuffer(file);
+            let extractedText = '';
+            let sheetCount = 0;
+            const extractedImages = [];
+
+            // 1. 解析工作表文字內容 (SheetJS)
+            if (typeof XLSX !== 'undefined') {
+                const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+                sheetCount = workbook.SheetNames.length;
+                const sheetBlocks = workbook.SheetNames.map(sheetName => {
+                    const sheet = workbook.Sheets[sheetName];
+                    const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
+                    return csv ? `【工作表：${sheetName}】\n${csv}` : '';
+                }).filter(Boolean);
+                extractedText = sheetBlocks.join('\n\n');
+            }
+
+            // 2. 若為 .xlsx 格式，使用 JSZip 自動擷取 xl/media/ 內的所有附圖
+            const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
+            if (isXlsx && typeof JSZip !== 'undefined') {
+                try {
+                    const zip = await JSZip.loadAsync(arrayBuffer);
+                    const mediaEntries = Object.keys(zip.files)
+                        .filter(path => /^xl\/media\//i.test(path) && !zip.files[path].dir)
+                        .sort();
+
+                    for (const path of mediaEntries) {
+                        const mimeType = getMimeFromFilename(path);
+                        if (!mimeType) continue; // 略過非標準點陣圖格式 (如 emf/wmf)
+                        const base64Data = await zip.files[path].async('base64');
+                        const previewUrl = `data:${mimeType};base64,${base64Data}`;
+                        const imgName = path.split('/').pop();
+                        extractedImages.push({ name: imgName, mimeType, base64Data, previewUrl });
+                    }
+                } catch (zipErr) {
+                    console.warn('擷取 Excel 內嵌圖片時發生錯誤:', zipErr);
+                }
+            }
+
+            return { extractedText, sheetCount, extractedImages };
+        }
+
         async function handleFiles(fileListObj) {
             if (!fileListObj || fileListObj.length === 0) return;
             const proj = getCurrentProject();
@@ -1687,33 +1753,107 @@
                 proj.filesByStage[currentStage] = [];
             }
 
+            let excelImgTotal = 0;
+            let hasLegacyXls = false;
+
             for (const file of list) {
-                const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-                const mimeType = isPdf ? 'application/pdf' : (file.type || 'image/png');
+                const lowerName = file.name.toLowerCase();
+                const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+                const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
+                const isCsv = lowerName.endsWith('.csv');
                 const id = 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-                const previewUrl = (!isPdf && mimeType.startsWith('image/')) ? URL.createObjectURL(file) : null;
 
-                try {
-                    const base64Data = await readFileAsBase64(file);
-                    fileBinaryCache.set(id, { base64Data, mimeType, previewUrl });
-                } catch (err) {
-                    console.error('讀取檔案失敗:', err);
+                if (isExcel) {
+                    if (lowerName.endsWith('.xls')) hasLegacyXls = true;
+                    try {
+                        const { extractedText, sheetCount, extractedImages } = await parseExcelDfmFile(file);
+                        excelImgTotal += extractedImages.length;
+                        fileBinaryCache.set(id, {
+                            projectId: proj.id,
+                            stage: currentStage,
+                            kind: 'excel',
+                            extractedText,
+                            extractedImages,
+                            previewUrl: extractedImages[0]?.previewUrl || null
+                        });
+                        proj.filesByStage[currentStage].push({
+                            id,
+                            name: file.name,
+                            layer: detectLayerFromName(file.name),
+                            size: formatBytes(file.size),
+                            type: 'excel',
+                            isSample: false,
+                            excelSheetCount: sheetCount,
+                            excelImageCount: extractedImages.length
+                        });
+                    } catch (err) {
+                        console.error('解析 Excel 失敗:', err);
+                        showToast(`無法解析 Excel「${file.name}」，請確認檔案未加密或損毀`, 'warning');
+                    }
+                } else if (isCsv) {
+                    try {
+                        const text = await file.text();
+                        fileBinaryCache.set(id, {
+                            projectId: proj.id,
+                            stage: currentStage,
+                            kind: 'excel',
+                            extractedText: `【CSV 檔案：${file.name}】\n${text}`,
+                            extractedImages: [],
+                            previewUrl: null
+                        });
+                        proj.filesByStage[currentStage].push({
+                            id,
+                            name: file.name,
+                            layer: detectLayerFromName(file.name),
+                            size: formatBytes(file.size),
+                            type: 'excel',
+                            isSample: false,
+                            excelSheetCount: 1,
+                            excelImageCount: 0
+                        });
+                    } catch (err) {
+                        console.error('讀取 CSV 失敗:', err);
+                    }
+                } else {
+                    const mimeType = isPdf ? 'application/pdf' : (file.type || 'image/png');
+                    const previewUrl = (!isPdf && mimeType.startsWith('image/')) ? URL.createObjectURL(file) : null;
+                    try {
+                        const base64Data = await readFileAsBase64(file);
+                        fileBinaryCache.set(id, {
+                            projectId: proj.id,
+                            stage: currentStage,
+                            kind: isPdf ? 'pdf' : 'image',
+                            base64Data,
+                            mimeType,
+                            previewUrl
+                        });
+                    } catch (err) {
+                        console.error('讀取檔案失敗:', err);
+                    }
+
+                    proj.filesByStage[currentStage].push({
+                        id,
+                        name: file.name,
+                        layer: detectLayerFromName(file.name),
+                        size: formatBytes(file.size),
+                        type: isPdf ? 'pdf' : 'image',
+                        isSample: false
+                    });
                 }
-
-                proj.filesByStage[currentStage].push({
-                    id,
-                    name: file.name,
-                    layer: detectLayerFromName(file.name),
-                    size: formatBytes(file.size),
-                    type: isPdf ? 'pdf' : 'image',
-                    isSample: false
-                });
             }
 
             renderFileList();
+            renderCurrentStageUI();
             updateStepperUI();
             scheduleProjectSync();
-            showToast(`已載入 ${list.length} 個真實圖檔，可點擊上方「開始檢查」`, 'success');
+
+            if (hasLegacyXls) {
+                showToast('已讀取舊版 .xls 文字；若內含附圖，建議另存為 .xlsx 或 PDF 即可自動擷取附圖！', 'warning');
+            } else if (excelImgTotal > 0) {
+                showToast(`已載入 ${list.length} 個檔案，並自動從 Excel DFM 擷取 ${excelImgTotal} 張附圖！`, 'success');
+            } else {
+                showToast(`已載入 ${list.length} 個真實圖檔，可點擊上方「開始檢查」`, 'success');
+            }
         }
         window.handleFiles = handleFiles;
 
@@ -1762,19 +1902,29 @@
 
             ul.innerHTML = files.map(f => {
                 const cached = fileBinaryCache.get(f.id);
-                const previewUrl = cached?.previewUrl || null;
-                const hasRealData = Boolean(cached?.base64Data);
+                const isOwnProjectCache = cached && cached.projectId === proj.id;
+                const previewUrl = isOwnProjectCache ? (cached.previewUrl || null) : null;
+                const hasRealData = isOwnProjectCache && Boolean(cached.base64Data || cached.extractedText || (cached.extractedImages && cached.extractedImages.length > 0));
 
-                const iconHtml = f.type === 'pdf'
-                    ? `<div class="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0"><i class="fa-solid fa-file-pdf"></i></div>`
-                    : (previewUrl
-                        ? `<img src="${previewUrl}" onclick="openPreviewModal('${escapeHtml(f.name)}', '${previewUrl}')" class="w-9 h-9 rounded-lg object-cover border border-slate-300 cursor-pointer shrink-0 hover:opacity-80" alt="thumb">`
-                        : `<div class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0"><i class="fa-regular fa-image"></i></div>`
-                    );
+                let iconHtml = '';
+                if (f.type === 'excel') {
+                    const clickAttr = previewUrl ? `onclick="openPreviewModal('${escapeHtml(f.name)} (附圖預覽)', '${previewUrl}')" title="點擊預覽擷取的 Excel 附圖"` : '';
+                    iconHtml = `<div ${clickAttr} class="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0 ${previewUrl ? 'cursor-pointer hover:bg-emerald-100' : ''}"><i class="fa-solid fa-file-excel"></i></div>`;
+                } else if (f.type === 'pdf') {
+                    iconHtml = `<div class="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0"><i class="fa-solid fa-file-pdf"></i></div>`;
+                } else if (previewUrl) {
+                    iconHtml = `<img src="${previewUrl}" onclick="openPreviewModal('${escapeHtml(f.name)}', '${previewUrl}')" class="w-9 h-9 rounded-lg object-cover border border-slate-300 cursor-pointer shrink-0 hover:opacity-80" alt="thumb">`;
+                } else {
+                    iconHtml = `<div class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0"><i class="fa-regular fa-image"></i></div>`;
+                }
 
                 const layerSelectOptions = cats.map(l =>
                     `<option value="${escapeHtml(l)}" ${f.layer === l ? 'selected' : ''}>${escapeHtml(l)}</option>`
                 ).join('');
+
+                const excelMetaTag = f.type === 'excel'
+                    ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">${f.excelSheetCount || 1}頁 / ${f.excelImageCount || 0}張附圖</span>`
+                    : '';
 
                 const statusTag = f.isSample
                     ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-medium">範例</span>`
@@ -1788,11 +1938,12 @@
                         ${iconHtml}
                         <div class="flex-1 min-w-0">
                             <p class="text-xs font-semibold text-slate-800 truncate font-mono" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</p>
-                            <div class="flex items-center gap-1.5 mt-1">
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1">
                                 <select onchange="changeFileLayer('${escapeHtml(f.id)}', this.value)" class="text-[10px] font-semibold bg-white text-blue-700 border border-slate-200 rounded px-1.5 py-0.5 outline-none cursor-pointer">
                                     ${layerSelectOptions}
                                 </select>
                                 <span class="text-[10px] text-slate-400 font-mono">${escapeHtml(f.size)}</span>
+                                ${excelMetaTag}
                                 ${statusTag}
                             </div>
                         </div>
@@ -1820,96 +1971,114 @@
             }
         }
 
-        async function startAnalysis() {
-            if (isAnalyzing) return;
-            const proj = getCurrentProject();
-            const files = proj.filesByStage[currentStage] || [];
-            if (files.length === 0) {
-                showToast('請先拖入至少一個圖檔或 PDF 報告', 'warning');
-                return;
-            }
-            const enabledRules = getActiveRules(currentStage).filter(r => r.enabled);
-            if (enabledRules.length === 0) {
-                showToast('請先在「規則設定」中勾選至少一條規則', 'warning');
-                return;
-            }
+            // 僅擷取屬於「當前專案 (proj.id)」的真實檔案，嚴格防止與其他專案混淆
+            const realFilesWithData = files.filter(f => {
+                if (f.isSample) return false;
+                const cached = fileBinaryCache.get(f.id);
+                return cached && cached.projectId === proj.id;
+            });
 
-            const realFilesWithData = files.filter(f => !f.isSample && fileBinaryCache.has(f.id));
+            // 若在生產階段，一併取得「同一專案」設計階段的 Layout / Gerber 圖檔做交叉比對
+            const sameProjectDesignFiles = (currentStage === 'production')
+                ? (proj.filesByStage.design || []).filter(f => {
+                    if (f.isSample) return false;
+                    const cached = fileBinaryCache.get(f.id);
+                    return cached && cached.projectId === proj.id;
+                })
+                : [];
+
             const paramEl = document.getElementById('paramNotes');
             if (paramEl) proj.notesByStage[currentStage] = paramEl.value;
+                updateProgress(20, `打包本專案 ${realFilesWithData.length} 份檔案${sameProjectDesignFiles.length > 0 ? `（含本專案設計 Layout ${sameProjectDesignFiles.length} 份交叉比對）` : ''}與 ${enabledRules.length} 條 ${bt.toUpperCase()} 規範...`);
 
-            const isProd = currentStage === 'production';
-            const bt = proj.boardType || 'rfpc';
-            const btDesc = bt === 'pcb' ? 'PCB (一般硬板)' : 'RFPC (軟硬結合板 / 指紋模組 FPC)';
-
-            isAnalyzing = true;
-            updateStepperUI();
-            const btn = document.getElementById('analyzeBtn');
-            btn.disabled = true;
-            btn.classList.add('opacity-70', 'cursor-not-allowed');
-
-            const progContainer = document.getElementById('progressContainer');
-            const progBar = document.getElementById('progressBar');
-            const progStatus = document.getElementById('progressStatus');
-            const progPercent = document.getElementById('progressPercent');
-
-            progContainer.classList.remove('hidden');
-            progContainer.classList.add('flex');
-
-            const updateProgress = (pct, msg) => {
-                progBar.style.width = pct + '%';
-                progPercent.textContent = pct + '%';
-                progStatus.innerHTML = pct < 100
-                    ? `<i class="fa-solid fa-spinner fa-spin"></i> ${msg}`
-                    : `<i class="fa-solid fa-circle-check text-emerald-600"></i> ${msg}`;
-            };
-
-            try {
-                if (realFilesWithData.length === 0) {
-                    updateProgress(35, `偵測到範例檔案，以 ${bt.toUpperCase()} 規則執行示範掃描...`);
-                    await new Promise(r => setTimeout(r, 450));
-                    updateProgress(80, `套用 ${enabledRules.length} 條 Check List 規則整理示範報告...`);
-                    await new Promise(r => setTimeout(r, 450));
-                    updateProgress(100, '示範掃描完成！上傳真實 PDF/截圖即可啟動 Gemini AI 審查。');
-                    await new Promise(r => setTimeout(r, 350));
-
-                    const nowStr = new Date().toTimeString().slice(0, 8) + ' (示範)';
-                    proj.lastScanTimeByStage[currentStage] = nowStr;
-                    document.getElementById('lastScanTime').textContent = `上次掃描：${nowStr}`;
-                    renderTabs();
-                    renderReports();
-                    showToast('目前為範例檔案。拖曳你的真實 PDF 或截圖進來，即可啟用 Gemini AI 實際看圖審查！', 'info');
-                    return;
-                }
-
-                updateProgress(20, `打包 ${realFilesWithData.length} 份圖檔與 ${enabledRules.length} 條 ${bt.toUpperCase()} 規範...`);
-
-                const stageName = isProd ? '生產階段（機構單板圖 / 連板圖 / 板廠 DFM EQ）' : '設計階段（PADS PCB Layout / Gerber 各層檢查）';
+                const stageName = isProd ? '生產階段（板廠 DFM EQ / 機構單板圖 / 連板圖）' : '設計階段（PADS PCB Layout / Gerber 各層檢查）';
                 const validCategories = STAGE_CONFIG[currentStage].categories.filter(c => c !== '全部');
 
                 const rulesText = enabledRules.map(r => `- [${r.id}] (${r.category}) ${r.name}：${r.desc}`).join('\n');
-                const fileManifest = realFilesWithData.map((f, i) => `${i + 1}. 檔名：${f.name}｜指定層別/類別：${f.layer}`).join('\n');
+                const fileManifest = realFilesWithData.map((f, i) => {
+                    const extra = f.type === 'excel' ? `（Excel DFM：${f.excelSheetCount || 1} 個工作表、${f.excelImageCount || 0} 張內嵌附圖）` : '';
+                    return `${i + 1}. 檔名：${f.name}｜指定層別/類別：${f.layer}${extra}`;
+                }).join('\n');
 
-                const systemPrompt = `你是一位擁有 15 年以上實務經驗的資深硬體工程師（精通 PADS Layout、Gerber 審查、RFPC 軟硬結合板與一般剛性 PCB 硬板設計、高速阻抗、ESD 防護、機構單板/連板 Panelization 與板廠 DFM EQ 處理）。
-請使用繁體中文，嚴謹且具體地依據使用者指定的「板材類型 (${btDesc})」與提供的 Check List 進行審查，指出實質風險並給出可直接執行的修改建議。
-若某項規則在圖面中明顯符合標準，也請列入 pass 項目；若因解析度無法百分之百量測但存在潛在風險，請列為 warning 並說明應在 PADS / CAM350 中確認的具體數值。`;
+                // 收集板廠 Excel DFM 內的文字內容
+                const excelTextSections = [];
+                for (const f of realFilesWithData) {
+                    const cached = fileBinaryCache.get(f.id);
+                    if (cached && cached.kind === 'excel' && cached.extractedText) {
+                        excelTextSections.push(`=== 板廠 DFM Excel 內容：${f.name} ===\n${cached.extractedText.slice(0, 18000)}`);
+                    }
+                }
 
-                const userPrompt = `請針對以下專案執行「${stageName}」審查：
-- 專案名稱：${proj.name} (${proj.rev})
+                // 整理本專案設計階段參考資訊（僅限同專案，絕不跨專案）
+                let designCrossRefPrompt = '';
+                if (isProd) {
+                    const designManifest = sameProjectDesignFiles.length > 0
+                        ? sameProjectDesignFiles.map((f, i) => `${i + 1}. [本專案設計階段] 檔名：${f.name}｜層別：${f.layer}`).join('\n')
+                        : '（本專案設計階段目前尚未上傳真實 Layout 圖檔，請依本專案生產階段圖檔與參數進行審查）';
+                    const designNotes = proj.notesByStage?.design || '無';
+                    designCrossRefPrompt = `
+【本專案設計階段 Layout / Gerber 交叉比對參考（嚴格限定本專案 ${proj.name} (${proj.rev})）】：
+- 本專案設計階段關鍵參數：${designNotes}
+- 本專案設計階段附帶圖檔：
+${designManifest}`;
+                }
+
+                const systemPrompt = `你是一位擁有 15 年以上實務經驗的資深硬體工程師（精通 PADS Layout、Gerber 審查、RFPC 軟硬結合板與一般剛性 PCB 硬板設計、高速阻抗、ESD 防護、機構單板/連板 Panelization 與板廠 DFM EQ 回覆）。
+【最高隔離原則】：
+1. 本次審查與 DFM 回覆必須「100% 嚴格限定」於目前專案「${proj.name} (${proj.rev})」(Project ID: ${proj.id}) 所提供的圖檔、Excel DFM 問題與參數，嚴禁混入、推論或套用其他專案的線路或設定。
+2. 若使用者提供板廠 DFM Excel（含多個問題與附圖），請務必「逐題對應」每一個板廠問題（在 ruleId 標註如 EQ-01、EQ-02 或對應規則編號），並交叉核對本專案的 Layout / Gerber / 機構單板圖 / 連板圖：
+   - 在 issue 欄位摘要板廠提出的問題與我們圖面的實際狀況。
+   - 在 suggestion 欄位直接產出「可回覆板廠的明確工程決策」（例如：同意板廠修改建議 / 不同意，請維持原設計或改用替代方案，並說明具體依據與數值）。
+3. 請使用繁體中文，語氣精準專業。`;
+
+                const userPrompt = `請針對以下「單一獨立專案」執行「${stageName}」審查：
+- 專案識別：${proj.name} (${proj.rev}) [ID: ${proj.id}]
 - 板材類型：${btDesc}
-- 補充關鍵參數：${proj.notesByStage[currentStage] || '無特別補充'}
+- 本階段補充關鍵參數：${proj.notesByStage[currentStage] || '無特別補充'}
 - 本次上傳檔案清單：
 ${fileManifest}
+${designCrossRefPrompt}
 
+${excelTextSections.length > 0 ? `【板廠 DFM Excel 解析文字內容（請逐題核對並搭配附圖與本專案 Layout 回覆）】：\n${excelTextSections.join('\n\n')}\n` : ''}
 【必須核對的 ${bt.toUpperCase()} Check List 規則】：
 ${rulesText}
 
-請仔細檢視附上的每份圖片或 PDF 圖面，針對有風險或需確認的地方逐項列出（layer 欄位請優先從 [${validCategories.join(', ')}] 中選擇最對應的類別）。`;
+請仔細檢視附上的每份圖片、PDF 與 Excel 內嵌附圖，針對板廠 DFM 問題與潛在風險逐項列出（layer 欄位請優先從 [${validCategories.join(', ')}] 中選擇最對應的類別）。`;
 
                 const parts = [{ text: userPrompt }];
+
+                // 1. 附加本階段檔案（PDF / 圖片 / Excel 內嵌附圖）
                 for (const f of realFilesWithData) {
                     const cached = fileBinaryCache.get(f.id);
-                    if (cached && cached.base64Data) {
+                    if (!cached || cached.projectId !== proj.id) continue;
+
+                    if (cached.kind === 'excel' && Array.isArray(cached.extractedImages)) {
+                        cached.extractedImages.forEach((img, idx) => {
+                            parts.push({ text: `[板廠 DFM Excel「${f.name}」內嵌附圖 #${idx + 1}：${img.name}]` });
+                            parts.push({
+                                inlineData: {
+                                    mimeType: img.mimeType,
+                                    data: img.base64Data
+                                }
+                            });
+                        });
+                    } else if (cached.base64Data) {
+                        parts.push({ text: `[本專案「${proj.name}」${stageName}檔案：${f.name} (${f.layer})]` });
+                        parts.push({
+                            inlineData: {
+                                mimeType: cached.mimeType,
+                                data: cached.base64Data
+                            }
+                        });
+                    }
+                }
+
+                // 2. 若為生產階段，額外附加「同一專案」設計階段的 Layout / Gerber 圖檔供 DFM 交叉比對
+                if (isProd && sameProjectDesignFiles.length > 0) {
+                    for (const df of sameProjectDesignFiles) {
+                        const cached = fileBinaryCache.get(df.id);
+                        if (!cached || cached.projectId !== proj.id || !cached.base64Data) continue;
+                        parts.push({ text: `[本專案「${proj.name}」設計階段參考 Layout 圖檔：${df.name} (${df.layer})]` });
                         parts.push({
                             inlineData: {
                                 mimeType: cached.mimeType,
