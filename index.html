@@ -1,0 +1,2403 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCB / 機構 / DFM AI 雙階段檢查工具（資深硬體工程師版）</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        eng: {
+                            bg: '#0B1120',
+                            panel: '#111827',
+                            card: '#1E293B',
+                            border: '#334155',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 自訂捲軸樣式，維持工程暗黑質感 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0B1120;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        body {
+            background-color: #0B1120;
+            color: #F1F5F9;
+        }
+        @keyframes scanLine {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(300%); }
+        }
+        .animate-scan {
+            animation: scanLine 1.8s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- 頂部導覽列 -->
+    <header class="sticky top-0 z-30 bg-eng-panel/95 backdrop-blur border-b border-eng-border">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- 左側品牌與標題 -->
+            <div class="flex items-center gap-3 min-w-0">
+                <div id="brandIconBox" class="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-900/40 shrink-0 transition-all">
+                    <i class="fa-solid fa-microchip text-white text-lg"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-sm sm:text-base font-bold text-slate-100 truncate tracking-wide">
+                        PCB / 機構 / DFM AI 雙階段檢查工具
+                    </h1>
+                    <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <span id="stageBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-medium transition-colors">
+                            <span id="stageBadgeDot" class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+                            資深硬體工程師版・<span id="stageBadgeLabel">設計階段規則</span> (<span id="headerRuleCount">12</span> 條啟用)
+                        </span>
+                        <span id="cloudStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[11px]" title="雲端同步狀態">
+                            <i class="fa-solid fa-cloud text-[10px]"></i>
+                            <span id="cloudStatusText">連線中...</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 中央雙階段主切換頁籤 (Segmented Control) -->
+            <div class="flex items-center bg-eng-bg border border-eng-border rounded-xl p-1 gap-1 shadow-inner">
+                <button id="stageBtnDesign" type="button"
+                    class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md shadow-blue-900/40">
+                    <span>📐 設計階段 Check</span>
+                </button>
+                <button id="stageBtnProduction" type="button"
+                    class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60">
+                    <span>🏭 生產階段 Check</span>
+                </button>
+            </div>
+
+            <!-- 右側功能按鈕 -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="openRulesModal()" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-eng-card hover:bg-slate-700/80 text-slate-200 border border-eng-border transition-colors cursor-pointer">
+                    <i class="fa-solid fa-sliders text-cyan-400" id="rulesBtnIcon"></i>
+                    <span class="hidden sm:inline">規則設定 / 匯入 Check List</span>
+                    <span class="sm:hidden">規則</span>
+                </button>
+                <button id="apiKeyStatusBtn" type="button" onclick="openApiKeyModal()" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-eng-card hover:bg-slate-700/80 text-slate-200 border border-eng-border transition-colors cursor-pointer" title="API Key 密碼保險箱">
+                    <i id="apiKeyStatusIcon" class="fa-solid fa-key text-slate-400"></i>
+                    <span id="apiKeyStatusText" class="hidden xl:inline">API Key</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 專案管理列 (Project Workspace Bar) -->
+    <div class="bg-eng-bg/95 border-b border-eng-border">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
+            <!-- 左側：專案選擇與改版控制 -->
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-xs font-medium text-slate-400 flex items-center gap-1.5 shrink-0">
+                    <i class="fa-solid fa-folder-tree text-cyan-400"></i>
+                    <span class="hidden sm:inline">目前專案：</span>
+                </span>
+                <select id="projectSelect" onchange="switchProject(this.value)"
+                    class="bg-eng-panel border border-eng-border hover:border-cyan-500/60 focus:border-cyan-500 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-100 outline-none cursor-pointer max-w-[220px] sm:max-w-xs truncate">
+                    <!-- 由 JS 動態渲染 -->
+                </select>
+                <span id="projectRevBadge" class="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono text-[11px] font-semibold shrink-0">
+                    Rev 1.0
+                </span>
+
+                <div class="h-4 w-px bg-eng-border mx-0.5 hidden sm:block"></div>
+
+                <button type="button" onclick="openProjectModal('create')"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-eng-panel hover:bg-slate-800 text-slate-200 border border-eng-border transition-colors cursor-pointer" title="建立全新專案">
+                    <i class="fa-solid fa-plus text-emerald-400"></i>
+                    <span>新增專案</span>
+                </button>
+                <button type="button" onclick="openProjectModal('revision')"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-eng-panel hover:bg-slate-800 text-slate-200 border border-eng-border transition-colors cursor-pointer" title="沿用此專案規則與設定建立改版">
+                    <i class="fa-solid fa-code-branch text-indigo-400"></i>
+                    <span>建立改版</span>
+                </button>
+                <button type="button" onclick="openProjectModal('edit')"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-eng-panel hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-eng-border transition-colors cursor-pointer" title="編輯專案名稱、版本或刪除">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                </button>
+            </div>
+
+            <!-- 右側：專案檔備份匯出 / 匯入 -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="exportProjectFile()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-eng-panel hover:bg-slate-800 text-slate-300 border border-eng-border transition-colors cursor-pointer" title="將此專案的規則、參數與審查紀錄匯出成備份檔">
+                    <i class="fa-solid fa-download text-cyan-400"></i>
+                    <span class="hidden md:inline">匯出專案檔</span>
+                </button>
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-eng-panel hover:bg-slate-800 text-slate-300 border border-eng-border transition-colors cursor-pointer" title="匯入先前備份的專案檔 (.json) 繼續檢查">
+                    <i class="fa-solid fa-upload text-amber-400"></i>
+                    <span class="hidden md:inline">匯入專案檔</span>
+                    <input type="file" accept=".json" class="hidden" onchange="importProjectFile(this.files[0]); this.value='';">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主要雙欄工作區 -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- 左側欄：資料輸入與層別/文件管理 -->
+        <section class="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
+            <div class="bg-eng-panel border border-eng-border rounded-xl p-4 sm:p-5 shadow-xl shadow-black/20 flex flex-col gap-4">
+                <div class="flex items-center justify-between">
+                    <h2 id="leftPanelTitle" class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-layer-group text-cyan-400"></i>
+                        圖檔輸入與層別管理
+                    </h2>
+                    <button type="button" onclick="clearAllFiles()" class="text-xs text-slate-400 hover:text-rose-400 transition-colors cursor-pointer">
+                        <i class="fa-regular fa-trash-can mr-1"></i>清空
+                    </button>
+                </div>
+
+                <!-- 拖放上傳區 Dropzone -->
+                <div id="dropzone"
+                     class="relative group border-2 border-dashed border-eng-border hover:border-cyan-500/70 bg-eng-bg/60 hover:bg-cyan-500/5 rounded-xl p-5 text-center transition-all cursor-pointer overflow-hidden"
+                     onclick="document.getElementById('fileInput').click()">
+                    <input type="file" id="fileInput" multiple accept=".pdf,image/png,image/jpeg,image/webp" class="hidden" onchange="handleFiles(this.files); this.value='';">
+                    <div id="dropzoneIconWrap" class="w-11 h-11 rounded-full bg-slate-800/90 border border-slate-700 mx-auto mb-2.5 flex items-center justify-center group-hover:scale-110 transition-transform">
+                        <i id="dropzoneIcon" class="fa-solid fa-cloud-arrow-up text-xl text-cyan-400"></i>
+                    </div>
+                    <p id="dropzoneTitle" class="text-sm font-semibold text-slate-200 mb-1">
+                        丟入資料：PADS Gerber PDF / 各層截圖
+                    </p>
+                    <p id="dropzoneSubtitle" class="text-xs text-slate-400 leading-relaxed">
+                        支援 L1~L4、Solder Mask、Silkscreen<br>
+                        <span class="text-slate-500">拖曳檔案至此，或點擊瀏覽多選檔案</span>
+                    </p>
+                </div>
+
+                <!-- 已載入檔案清單 -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+                        <span>已載入檔案清單 (<span id="fileCount">0</span>)</span>
+                        <span class="font-mono text-[11px] text-slate-500">可手動調整類別</span>
+                    </div>
+                    <ul id="fileList" class="flex flex-col gap-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- 由 JS 動態渲染 -->
+                    </ul>
+                </div>
+
+                <!-- 補充關鍵參數 + 快速標籤 -->
+                <div class="flex flex-col gap-2 pt-2 border-t border-eng-border/70">
+                    <label for="paramNotes" class="text-xs font-medium text-slate-300 flex items-center justify-between">
+                        <span>補充關鍵參數（選填）</span>
+                        <span class="text-[11px] text-slate-500">點擊下方標籤一鍵加入</span>
+                    </label>
+                    <textarea id="paramNotes" rows="3"
+                        class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none p-2.5 text-xs text-slate-200 placeholder:text-slate-500 resize-none font-mono leading-relaxed"
+                        placeholder="例：4層軟硬結合板 (RFPC)、最小線寬/線距 3/3 mil、USB 差分線 90Ω..."></textarea>
+                    <!-- 一鍵快速標籤按鈕 -->
+                    <div id="quickTagsContainer" class="flex flex-wrap gap-1.5">
+                        <!-- 由 JS 動態渲染 -->
+                    </div>
+                </div>
+
+                <!-- 主分析按鈕 -->
+                <button id="analyzeBtn" type="button" onclick="startAnalysis()"
+                    class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-blue-900/40 flex items-center justify-center gap-2.5 transition-all cursor-pointer">
+                    <i class="fa-solid fa-magnifying-glass-chart text-base"></i>
+                    <span id="analyzeBtnText">開始逐層分析（設計階段）</span>
+                </button>
+
+                <!-- AI 掃描進度條（分析時顯示） -->
+                <div id="progressContainer" class="hidden flex-col gap-2 bg-eng-bg border border-cyan-500/30 rounded-lg p-3 relative overflow-hidden">
+                    <div class="flex items-center justify-between text-xs">
+                        <span id="progressStatus" class="text-cyan-300 font-medium flex items-center gap-2">
+                            <i class="fa-solid fa-spinner fa-spin"></i> 準備連線至 Gemini AI...
+                        </span>
+                        <span id="progressPercent" class="font-mono text-cyan-400 font-semibold">0%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="progressBar" class="h-full bg-gradient-to-r from-blue-500 to-cyan-400 w-0 transition-all duration-300"></div>
+                    </div>
+                    <div class="absolute inset-0 pointer-events-none opacity-15">
+                        <div class="w-1/3 h-full bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-scan"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 提示資訊卡片 -->
+            <div id="tipCard" class="bg-blue-950/20 border border-blue-800/30 rounded-xl p-3.5 text-xs text-slate-300 leading-relaxed flex gap-3 transition-colors">
+                <i id="tipIcon" class="fa-solid fa-circle-info text-blue-400 mt-0.5 shrink-0"></i>
+                <div id="tipText">
+                    <span class="font-semibold text-blue-300">實務小撇步：</span>
+                    若為高密度 BGA、連接器或射頻天線區，建議額外拖入一張「局部放大截圖」，AI 可更精準抓出開窗橋寬與間距風險。
+                </div>
+            </div>
+        </section>
+
+        <!-- 右側欄：分析結果與修改建議報告 -->
+        <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+
+            <!-- 頂部統計儀表板卡片 -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-eng-panel border border-eng-border rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">嚴重違規 Fail</p>
+                        <p id="statFail" class="text-2xl font-bold font-mono text-rose-400 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-400">
+                        <i class="fa-solid fa-circle-xmark text-lg"></i>
+                    </div>
+                </div>
+
+                <div class="bg-eng-panel border border-eng-border rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">需確認 Warning</p>
+                        <p id="statWarn" class="text-2xl font-bold font-mono text-amber-400 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
+                        <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                    </div>
+                </div>
+
+                <div class="bg-eng-panel border border-eng-border rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">已通過 Pass</p>
+                        <p id="statPass" class="text-2xl font-bold font-mono text-emerald-400 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                        <i class="fa-solid fa-circle-check text-lg"></i>
+                    </div>
+                </div>
+
+                <div class="bg-eng-panel border border-eng-border rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <p id="statCountLabel" class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">已掃描層數</p>
+                        <p id="statLayers" class="text-2xl font-bold font-mono text-cyan-300 mt-1">0</p>
+                    </div>
+                    <div id="statCountIconBox" class="w-10 h-10 rounded-lg bg-cyan-500/10 flex items-center justify-center text-cyan-400">
+                        <i class="fa-solid fa-layer-group text-lg"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 報告主面板 -->
+            <div class="bg-eng-panel border border-eng-border rounded-xl p-4 sm:p-5 shadow-xl shadow-black/20 flex flex-col gap-4">
+                <!-- 標題與篩選頁籤 -->
+                <div class="flex flex-col gap-3 border-b border-eng-border pb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-sm sm:text-base font-semibold text-slate-100 flex items-center gap-2">
+                            <i class="fa-solid fa-clipboard-check text-emerald-400"></i>
+                            <span id="reportTitle">建議修改分析報告（設計階段）</span>
+                        </h2>
+                        <span id="lastScanTime" class="text-xs font-mono text-slate-500">上次掃描：範例資料</span>
+                    </div>
+
+                    <!-- 頁籤列 -->
+                    <div id="layerTabs" class="flex flex-wrap items-center gap-1.5">
+                        <!-- 由 JS 動態渲染 -->
+                    </div>
+                </div>
+
+                <!-- 報告卡片容器 -->
+                <div id="reportList" class="flex flex-col gap-3 min-h-[260px]">
+                    <!-- 由 JS 動態渲染 -->
+                </div>
+
+                <!-- 底部匯出工具列 -->
+                <div class="pt-3 border-t border-eng-border flex flex-wrap items-center justify-between gap-3">
+                    <span class="text-xs text-slate-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-shield-halved text-slate-500"></i>
+                        審查標準依據：目前專案已啟用之 Check List
+                    </span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="copySummary()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-eng-bg hover:bg-slate-800 text-slate-200 border border-eng-border transition-colors cursor-pointer">
+                            <i class="fa-regular fa-copy text-cyan-400"></i>
+                            複製摘要
+                        </button>
+                        <button type="button" onclick="exportMarkdown()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-eng-bg hover:bg-slate-800 text-slate-200 border border-eng-border transition-colors cursor-pointer">
+                            <i class="fa-brands fa-markdown text-indigo-400"></i>
+                            匯出 Markdown
+                        </button>
+                        <button type="button" onclick="exportCSV()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-eng-bg hover:bg-slate-800 text-slate-200 border border-eng-border transition-colors cursor-pointer">
+                            <i class="fa-solid fa-file-csv text-emerald-400"></i>
+                            匯出 CSV
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 規則設定 / 匯入 Check List Modal -->
+    <div id="rulesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-eng-panel border border-eng-border rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-eng-border flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-cyan-400"></i>
+                        規則設定 / 匯入 Check List
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">規則設定將獨立保存於目前專案（<span id="modalRulesProjectName" class="text-cyan-300 font-medium"></span>）。</p>
+                </div>
+                <button type="button" onclick="closeRulesModal()" class="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <!-- 彈窗內雙階段規則分頁 -->
+            <div class="px-5 pt-3 bg-eng-bg/70 border-b border-eng-border flex items-center gap-2">
+                <button id="modalTabDesign" type="button" onclick="switchModalRuleStage('design')"
+                    class="px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-cyan-400 text-cyan-300 bg-eng-panel transition-colors cursor-pointer">
+                    📐 設計階段規則 (<span id="modalTabDesignCount">0</span>)
+                </button>
+                <button id="modalTabProduction" type="button" onclick="switchModalRuleStage('production')"
+                    class="px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors cursor-pointer">
+                    🏭 生產階段規則 (<span id="modalTabProdCount">0</span>)
+                </button>
+            </div>
+
+            <!-- 匯入與新增工具列 -->
+            <div class="px-5 py-3 bg-eng-bg/40 border-b border-eng-border flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs text-slate-300">
+                    目前分頁已啟用 <span id="modalRuleCount" class="font-mono font-bold text-cyan-300">0</span> 條規則
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="toggleAddRuleForm()"
+                        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer">
+                        <i class="fa-solid fa-plus"></i> 新增自訂規則
+                    </button>
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 transition-colors cursor-pointer">
+                        <i class="fa-solid fa-file-import"></i> 匯入 CSV / JSON
+                        <input type="file" accept=".csv,.json" class="hidden" onchange="importRulesFile(this.files[0]); this.value='';">
+                    </label>
+                    <button type="button" onclick="resetDefaultRules()"
+                        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-eng-border transition-colors cursor-pointer">
+                        <i class="fa-solid fa-rotate-left"></i> 還原預設
+                    </button>
+                </div>
+            </div>
+
+            <!-- 新增自訂規則表單（預設收合） -->
+            <div id="addRuleForm" class="hidden px-5 py-3 bg-eng-bg/80 border-b border-eng-border flex-col gap-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input type="text" id="newRuleId" placeholder="編號 (如 DRC-13)"
+                        class="rounded-lg bg-eng-panel border border-eng-border focus:border-cyan-500 outline-none px-2.5 py-1.5 text-xs font-mono text-slate-100">
+                    <input type="text" id="newRuleCat" placeholder="分類 (如 電源走線)"
+                        class="rounded-lg bg-eng-panel border border-eng-border focus:border-cyan-500 outline-none px-2.5 py-1.5 text-xs text-slate-100">
+                    <input type="text" id="newRuleName" placeholder="規則名稱（必填）"
+                        class="rounded-lg bg-eng-panel border border-eng-border focus:border-cyan-500 outline-none px-2.5 py-1.5 text-xs text-slate-100">
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="newRuleDesc" placeholder="規則詳細說明與判定標準..."
+                        class="flex-1 rounded-lg bg-eng-panel border border-eng-border focus:border-cyan-500 outline-none px-2.5 py-1.5 text-xs text-slate-100">
+                    <button type="button" onclick="submitNewRule()"
+                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shrink-0">
+                        加入
+                    </button>
+                </div>
+            </div>
+
+            <!-- 規則清單 -->
+            <div id="rulesListContainer" class="flex-1 overflow-y-auto p-4 flex flex-col gap-2">
+                <!-- 由 JS 動態渲染 -->
+            </div>
+
+            <div class="px-5 py-3.5 bg-eng-bg/60 border-t border-eng-border flex items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-500">CSV 格式支援：編號, 分類, 規則名稱, 詳細說明</span>
+                <button type="button" onclick="closeRulesModal()"
+                    class="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md cursor-pointer">
+                    完成設定
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 專案管理 Modal（新增 / 建立改版 / 編輯刪除） -->
+    <div id="projectModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-eng-panel border border-eng-border rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-eng-border flex items-center justify-between">
+                <h3 id="projectModalTitle" class="text-base font-bold text-slate-100 flex items-center gap-2">
+                    <i class="fa-solid fa-folder-plus text-cyan-400"></i>
+                    新增專案
+                </h3>
+                <button type="button" onclick="closeProjectModal()" class="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="p-5 flex flex-col gap-4">
+                <div class="flex flex-col gap-1.5">
+                    <label for="projNameInput" class="text-xs font-medium text-slate-300">專案名稱</label>
+                    <input type="text" id="projNameInput" placeholder="例：RFPC_指紋辨識模組"
+                        class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500">
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                    <label for="projRevInput" class="text-xs font-medium text-slate-300">版本號 (Revision)</label>
+                    <input type="text" id="projRevInput" placeholder="例：Rev 1.0 / EVT2 / DVT1"
+                        class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none px-3 py-2 text-sm font-mono text-slate-100 placeholder:text-slate-500">
+                </div>
+
+                <!-- 改版模式專屬選項 -->
+                <div id="projRevisionOptions" class="hidden flex-col gap-2 bg-eng-bg/80 border border-indigo-500/30 rounded-xl p-3.5">
+                    <p class="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-code-branch"></i>
+                        改版繼承項目（從目前專案複製）
+                    </p>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="copyRulesChk" checked class="w-3.5 h-3.5 accent-indigo-500 rounded">
+                        <span>沿用設計階段與生產階段 Check List 規則設定</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="copyNotesChk" checked class="w-3.5 h-3.5 accent-indigo-500 rounded">
+                        <span>沿用補充關鍵參數設定</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="copyFilesChk" class="w-3.5 h-3.5 accent-indigo-500 rounded">
+                        <span>一併複製前版圖檔清單與審查紀錄（預設清空以便上傳新 Gerber）</span>
+                    </label>
+                </div>
+
+                <!-- 編輯模式：兩段式刪除確認區 -->
+                <div id="projDeleteSection" class="hidden pt-3 border-t border-eng-border/80 flex items-center justify-between gap-2">
+                    <span id="projDeleteHint" class="text-xs text-slate-400">刪除此專案將移除該專案內所有設定</span>
+                    <button type="button" id="projDeleteBtn" onclick="handleDeleteProjectClick()"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 transition-colors cursor-pointer shrink-0">
+                        刪除專案
+                    </button>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 bg-eng-bg/60 border-t border-eng-border flex items-center justify-end gap-2">
+                <button type="button" onclick="closeProjectModal()"
+                    class="px-4 py-2 rounded-lg text-xs font-medium bg-eng-card hover:bg-slate-700 text-slate-300 border border-eng-border transition-colors cursor-pointer">
+                    取消
+                </button>
+                <button type="button" id="projSubmitBtn" onclick="submitProjectModal()"
+                    class="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition-all cursor-pointer">
+                    確認建立
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- API Key 密碼保險箱 Modal -->
+    <div id="apiKeyModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-eng-panel border border-eng-border rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-eng-border flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-shield-halved text-amber-400"></i>
+                        API Key 密碼保險箱
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">金鑰將以你的密碼加密後安全儲存，不會以明碼寫入網頁原始碼。</p>
+                </div>
+                <button type="button" onclick="closeApiKeyModal()" class="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="p-5 flex flex-col gap-4">
+                <!-- 目前狀態列 -->
+                <div id="vaultStatusBanner" class="rounded-xl p-3 border text-xs flex items-center gap-2.5 bg-eng-bg border-eng-border text-slate-300">
+                    <i id="vaultStatusBannerIcon" class="fa-solid fa-circle-info text-slate-400 text-sm"></i>
+                    <span id="vaultStatusBannerText">尚未設定 API Key，請先貼上金鑰並設定解鎖密碼。</span>
+                </div>
+
+                <!-- 區塊 A：已鎖定時顯示「輸入密碼解鎖」 -->
+                <div id="vaultUnlockSection" class="hidden flex-col gap-3">
+                    <div class="flex flex-col gap-1.5">
+                        <label for="vaultUnlockPwd" class="text-xs font-medium text-slate-300">輸入你的解鎖密碼</label>
+                        <input type="password" id="vaultUnlockPwd" placeholder="請輸入密碼以啟用 API Key"
+                            onkeydown="if(event.key==='Enter') unlockApiKeyVault()"
+                            class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500">
+                    </div>
+                    <button type="button" onclick="unlockApiKeyVault()"
+                        class="w-full py-2.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-lock-open"></i>
+                        <span>解鎖並啟用 API Key</span>
+                    </button>
+                    <button type="button" onclick="showVaultSetupSection()"
+                        class="text-xs text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer text-center mt-1">
+                        更換 API Key 或重設密碼
+                    </button>
+                </div>
+
+                <!-- 區塊 B：設定或更新金鑰與密碼 -->
+                <div id="vaultSetupSection" class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-1.5">
+                        <label for="vaultApiKeyInput" class="text-xs font-medium text-slate-300">Gemini API Key</label>
+                        <input type="password" id="vaultApiKeyInput" placeholder="貼上你的 API Key（不會明碼顯示）"
+                            class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-500">
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        <label for="vaultSetPwdInput" class="text-xs font-medium text-slate-300">設定解鎖密碼（至少 4 碼）</label>
+                        <input type="password" id="vaultSetPwdInput" placeholder="以後打開網頁輸入此密碼即可動用"
+                            onkeydown="if(event.key==='Enter') saveEncryptedApiKey()"
+                            class="w-full rounded-lg bg-eng-bg border border-eng-border focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500">
+                    </div>
+                    <button type="button" onclick="saveEncryptedApiKey()"
+                        class="w-full py-2.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-lock"></i>
+                        <span>加密儲存並啟用</span>
+                    </button>
+                </div>
+
+                <!-- 區塊 C：已解鎖操作 -->
+                <div id="vaultUnlockedActions" class="hidden flex-col gap-2 pt-2 border-t border-eng-border/80">
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="lockApiKeyVault()"
+                            class="flex-1 py-2 rounded-lg text-xs font-medium bg-eng-card hover:bg-slate-700 text-slate-200 border border-eng-border transition-colors cursor-pointer">
+                            <i class="fa-solid fa-lock mr-1 text-amber-400"></i>立即鎖定
+                        </button>
+                        <button type="button" onclick="clearApiKeyVault()"
+                            class="flex-1 py-2 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 transition-colors cursor-pointer">
+                            <i class="fa-regular fa-trash-can mr-1"></i>清除金鑰
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 圖片放大預覽 Modal -->
+    <div id="previewModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4" onclick="closePreviewModal()">
+        <div class="relative max-w-5xl w-full max-h-[90vh] flex flex-col items-center gap-3" onclick="event.stopPropagation()">
+            <div class="w-full flex items-center justify-between text-slate-200 px-2">
+                <span id="previewModalTitle" class="text-sm font-mono font-medium truncate"></span>
+                <button type="button" onclick="closePreviewModal()" class="w-8 h-8 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <img id="previewModalImg" src="" alt="Preview" class="max-h-[82vh] max-w-full object-contain rounded-xl border border-slate-700 shadow-2xl bg-slate-950">
+        </div>
+    </div>
+
+    <!-- Toast 通知容器 -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 主應用程式邏輯（支援 Firebase 雲端同步與 Gemini 視覺分析 API） -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =====================================================================
+        // [GitHub Pages 部署設定區]
+        // 若部署到你自己的 GitHub Pages，請將 Firebase Console 的 firebaseConfig 貼在下方
+        // （在 Canvas 預覽環境中會自動讀取系統環境變數，不需修改此處）
+        // =====================================================================
+        const USER_FIREBASE_CONFIG = null;
+        /* 範例：
+        const USER_FIREBASE_CONFIG = {
+            apiKey: "你的_FIREBASE_API_KEY",
+            authDomain: "你的專案.firebaseapp.com",
+            projectId: "你的專案ID",
+            storageBucket: "你的專案.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef"
+        };
+        */
+
+        // --- 1. 預設規則與範例資料 ---
+        const DEFAULT_RULES_DESIGN = [
+            { id: 'DRC-01', category: '線寬線距', name: '最小線寬與線距 >= 3/3 mil', desc: '確認外層與內層所有訊號線寬與間距符合板廠製程能力底線。', enabled: true },
+            { id: 'DRC-02', category: '阻抗與高速', name: '阻抗線與差分對等長規範', desc: '檢查 50Ω/90Ω/100Ω 阻抗線寬度一致性及差分對內等長誤差 (<= 5 mil)。', enabled: true },
+            { id: 'DRC-03', category: '覆銅與接地', name: 'GND 覆銅與板邊距離 >= 0.4mm', desc: '避免分板或裁切時造成銅箔露邊、毛邊或 ESD 放電風險。', enabled: true },
+            { id: 'DRC-04', category: '覆銅與接地', name: 'GND 跨分割與島銅 (Dead Copper) 清理', desc: '確認高速線未跨分割參考面，並移除孤立無接地的碎銅。', enabled: true },
+            { id: 'DRC-05', category: '防護設計', name: 'ESD 保護元件與過孔位置', desc: 'TVS/ESD 元件應緊鄰連接器腳位，且接地腳需直接打孔至主 GND 層。', enabled: true },
+            { id: 'DRC-06', category: '防焊開窗', name: 'Solder Mask 開窗橋寬 >= 0.1mm', desc: '檢查細間距 IC/連接器 Pin 間防焊綠漆橋是否足夠，防止回焊連錫。', enabled: true },
+            { id: 'DRC-07', category: '防焊開窗', name: 'Via 塞孔 / 蓋油 (Tenting) 確認', desc: '避免 Pad 旁邊的 Via 未蓋油導致吃錫不良或空焊。', enabled: true },
+            { id: 'DRC-08', category: '安規距離', name: '高壓/電池迴路爬電距離', desc: '檢查不同電位電源區域之間是否保有足夠安全間距。', enabled: true },
+            { id: 'DRC-09', category: '軟板規範', name: 'FPC 彎折區走線垂直與無 Via 原則', desc: '彎折區內走線須垂直折線方向，不可有直角、淚滴突變或過孔。', enabled: true },
+            { id: 'DRC-10', category: '絲印標示', name: 'Silkscreen 不可壓到焊盤 (Pad)', desc: '文字絲印與露銅開窗區需保持至少 0.15mm 間距，避免影響焊接與辨識。', enabled: true },
+            { id: 'DRC-11', category: '機構定位', name: '光學定位點 (Fiducial Mark) 淨空區', desc: '確認 SMT 鋼網與光學定位點周圍淨空區 (Keepout) 是否完整。', enabled: true },
+            { id: 'DRC-12', category: '孔位與鑽孔', name: '孔到線 / 孔到孔間距確認', desc: '確認 NPTH/PTH 鑽孔與內層覆銅及走線之安全 Anti-pad 間距。', enabled: true }
+        ];
+
+        const DEFAULT_RULES_PRODUCTION = [
+            { id: 'DFM-01', category: 'V-Cut 連板', name: 'V-Cut 刀口距零件/走線安全距離', desc: 'SMD 零件建議距離 V-Cut 中心線 >= 1.5mm，銅箔/走線 >= 0.5mm，防止分板應力拉裂。', enabled: true },
+            { id: 'DFM-02', category: '郵票孔', name: '郵票孔 (Stamp Holes) 連接橋寬度與孔徑', desc: '確認郵票孔孔徑 0.5~0.8mm、孔間距與板邊內縮量，避免掰板毛邊影響機構組裝。', enabled: true },
+            { id: 'DFM-03', category: '工藝邊', name: '工藝邊 (Breakaway Rail) 寬度與定位孔', desc: 'SMT 軌道夾持工藝邊寬度建議 >= 5mm，並含 Ø2.0mm 或 Ø3.0mm 定位孔。', enabled: true },
+            { id: 'DFM-04', category: '定位點', name: '雙面 Optical Fiducial Mark 配置', desc: '確認連板工藝邊對角配置至少 3 顆 Ø1.0mm 光學點，且周圍 Ø2.0mm 無綠漆覆蓋。', enabled: true },
+            { id: 'DFM-05', category: '機構單板', name: '單板外框尺寸公差與倒角 (Chamfer)', desc: '核對機構圖與 PCB Outline 公差（一般 ±0.1mm）及轉角防干涉圓弧/倒角。', enabled: true },
+            { id: 'DFM-06', category: '機構單板', name: '螺絲孔淨空區 (Keepout) 與鎖附高度', desc: '確認螺絲頭外徑與墊片範圍內無走線、過孔或矮小 SMD 元件。', enabled: true },
+            { id: 'DFM-07', category: '板廠 DFM', name: '板廠 EQ 異常確認 (細線/最小環寬)', desc: '逐條核對板廠提出的線寬補償、Annular Ring 不足與阻焊橋刪除通知。', enabled: true },
+            { id: 'DFM-08', category: '疊構與厚薄', name: '板厚公差、阻抗疊構與表面處理確認', desc: '確認板厚 1.6mm ±10%、ENIG/OSP 表面處理與壓合疊構表符合圖面註記。', enabled: true }
+        ];
+
+        const INITIAL_FILES = {
+            design: [
+                { id: 'd1', name: 'L1_Top_Trace.pdf', layer: 'L1 Top', size: '1.4 MB', type: 'pdf', isSample: true },
+                { id: 'd2', name: 'L2_GND.pdf', layer: 'L2 GND', size: '980 KB', type: 'pdf', isSample: true },
+                { id: 'd3', name: 'Top_SolderMask.png', layer: 'Solder Mask', size: '430 KB', type: 'image', isSample: true },
+                { id: 'd4', name: 'Top_Silkscreen.png', layer: 'Silkscreen', size: '310 KB', type: 'image', isSample: true }
+            ],
+            production: [
+                { id: 'p1', name: '機構單板圖_Single.pdf', layer: '機構單板圖', size: '1.8 MB', type: 'pdf', isSample: true },
+                { id: 'p2', name: '連板圖_Panel_2x3.pdf', layer: '連板圖', size: '2.1 MB', type: 'pdf', isSample: true },
+                { id: 'p3', name: '板廠DFM_EQ報告.pdf', layer: '板廠 DFM', size: '860 KB', type: 'pdf', isSample: true }
+            ]
+        };
+
+        const SAMPLE_REPORTS = {
+            design: [
+                {
+                    id: 'r1', severity: 'fail', layer: 'L1 Top', ruleId: 'DRC-05',
+                    ruleName: 'ESD 保護元件與過孔位置',
+                    issue: 'J1 USB Type-C 連接器右側 TVS 保護元件距離腳位過遠（約 4.2mm），且接地端僅靠細長走線連回主地，缺乏直下 GND Via。',
+                    suggestion: '將 TVS 元件移至距離 J1 腳位 1.5mm 內，訊號線改採「先經過 TVS 再進主晶片」的路徑，並在 TVS GND Pad 旁補打 2 顆直下 L2 GND 過孔。'
+                },
+                {
+                    id: 'r2', severity: 'fail', layer: 'Solder Mask', ruleId: 'DRC-06',
+                    ruleName: 'Solder Mask 開窗橋寬 >= 0.1mm',
+                    issue: 'U3 QFN-32 晶片細間距引腳之間，防焊開窗單邊過大，導致兩 Pad 間的綠漆橋寬度剩餘約 0.06mm，低於板廠量產底線。',
+                    suggestion: '請於 PADS Solder Mask 設定中將該封裝開窗外擴縮小為 0.035mm，或確認板廠是否可改用群組開窗搭配鋼網開孔微調防連錫。'
+                },
+                {
+                    id: 'r3', severity: 'warning', layer: 'L2 GND', ruleId: 'DRC-04',
+                    ruleName: 'GND 跨分割與島銅清理',
+                    issue: '高速訊號線換層區段下方之 L2 GND 出現窄縫，局部回流路徑受阻，且右下角板邊退縮僅約 0.22mm。',
+                    suggestion: '調整 L2 覆銅退縮距離至 >= 0.4mm，並微調走線避開地平面分割槽；於換層附近補上 GND Stitching Via。'
+                },
+                {
+                    id: 'r4', severity: 'pass', layer: 'Silkscreen', ruleId: 'DRC-10',
+                    ruleName: 'Silkscreen 不可壓到焊盤 (Pad)',
+                    issue: '全板元件位號與極性標示皆已避開開窗焊盤，最小間距符合 0.15mm 規範。',
+                    suggestion: '無需修改，維持目前設計即可。'
+                }
+            ],
+            production: [
+                {
+                    id: 'pr1', severity: 'fail', layer: '連板圖', ruleId: 'DFM-01',
+                    ruleName: 'V-Cut 刀口距零件/走線安全距離',
+                    issue: '連板圖 Y 軸 V-Cut 分板線距離單板邊緣的 C14/R22 陶瓷電容焊盤僅約 0.7mm，分板應力極易造成電容微裂 (Micro-crack)。',
+                    suggestion: '建議將靠近板邊之 MLCC 內移至距 V-Cut 中心線 >= 1.5mm，或改用「郵票孔 + 銑槽 (Rout)」分板方式避開應力集中區。'
+                },
+                {
+                    id: 'pr2', severity: 'warning', layer: '連板圖', ruleId: 'DFM-02',
+                    ruleName: '郵票孔連接橋寬度與孔徑',
+                    issue: '左右側郵票孔連接橋位置偏外，掰板後可能留下 0.2~0.3mm 的毛邊，有頂到外殼側邊導軌的風險。',
+                    suggestion: '建議將郵票孔整組向單板內縮 0.3mm（鼠咬孔做法），並確認孔徑採用 Ø0.6mm、孔距 0.85mm。'
+                },
+                {
+                    id: 'pr3', severity: 'warning', layer: '機構單板圖', ruleId: 'DFM-06',
+                    ruleName: '螺絲孔淨空區 (Keepout) 與鎖附高度',
+                    issue: 'M2 螺絲孔（H3）外緣 2.8mm 處鄰近一條 L1 電源走線，鎖附金屬螺絲墊片時有壓傷綠漆導致短路之風險。',
+                    suggestion: '請於機構圖與 PCB 圖面同步標示螺絲孔 Ø5.0mm 禁布/淨空區，將該條電源走線往內側偏移 >= 0.8mm。'
+                },
+                {
+                    id: 'pr4', severity: 'fail', layer: '板廠 DFM', ruleId: 'DFM-07',
+                    ruleName: '板廠 EQ 異常確認',
+                    issue: '板廠 EQ 第 3 點反映：QFN-32 引腳間防焊綠漆橋寬不足（0.055mm），詢問是否同意「整排開窗 (Strip Opening)」。',
+                    suggestion: '建議回覆板廠：請優先協助局部微縮 Solder Mask 開窗外擴保留至少 0.075mm 阻焊橋；若製程無法達成才改整排開窗並通知鋼網廠縮小開孔。'
+                },
+                {
+                    id: 'pr5', severity: 'pass', layer: '連板圖', ruleId: 'DFM-04',
+                    ruleName: '雙面 Optical Fiducial Mark 配置',
+                    issue: '上下 6mm 工藝邊已配置 3 顆對角 Ø1.0mm 光學定位點與 Ø2.0mm 定位孔，符合 SMT 貼片機規格。',
+                    suggestion: '無需修改，維持目前拼板配置即可。'
+                }
+            ]
+        };
+
+        const STAGE_CONFIG = {
+            design: {
+                badgeLabel: '設計階段規則',
+                leftTitle: '圖檔輸入與層別管理',
+                dropzoneTitle: '丟入資料：PADS Gerber PDF / 各層截圖',
+                dropzoneSubtitle: '支援 L1~L4、Solder Mask、Silkscreen<br><span class="text-slate-500">拖曳檔案至此，或點擊瀏覽多選檔案</span>',
+                paramPlaceholder: '例：4層軟硬結合板 (RFPC)、最小線寬/線距 3/3 mil、USB 差分線 90Ω...',
+                quickTags: ['4層板', 'RFPC 彎折區', '最小線寬 3/3 mil', 'USB 90Ω', '高壓 220V', '指紋感測區'],
+                analyzeBtnText: '開始逐層分析（設計階段）',
+                statCountLabel: '已掃描層數',
+                reportTitle: '建議修改分析報告（設計階段）',
+                tipHtml: '<span class="font-semibold text-blue-300">實務小撇步：</span>若為高密度 BGA、連接器或射頻天線區，建議額外拖入一張「局部放大截圖」，AI 可更精準抓出開窗橋寬與間距風險。',
+                categories: ['全部', 'L1 Top', 'L2 GND', 'L3 Signal', 'L4 Bottom', 'Solder Mask', 'Silkscreen']
+            },
+            production: {
+                badgeLabel: '生產階段規則',
+                leftTitle: '機構與 DFM 文件管理',
+                dropzoneTitle: '丟入資料：機構單板圖 / 連板圖 / 板廠 DFM',
+                dropzoneSubtitle: '支援 Panelization 連板圖、V-Cut/郵票孔、EQ 報告 PDF<br><span class="text-slate-500">拖曳檔案至此，或點擊瀏覽多選檔案</span>',
+                paramPlaceholder: '例：V-Cut 連板 2x3、含 5mm 工藝邊、板厚 1.6mm ±10%、公差 ±0.1mm...',
+                quickTags: ['V-Cut 連板', '郵票孔', '含工藝邊', '雙面 Fiducial Mark', '板厚 1.6mm', '公差 ±0.1mm'],
+                analyzeBtnText: '開始 DFM 與機構分析（生產階段）',
+                statCountLabel: '已掃描文件',
+                reportTitle: '建議修改分析報告（生產階段）',
+                tipHtml: '<span class="font-semibold text-amber-300">DFM 審查重點：</span>上傳連板圖與板廠 EQ 報告時，建議一併填入板厚與分板方式，AI 會自動交叉比對 V-Cut 應力區與機構干涉風險。',
+                categories: ['全部', '機構單板圖', '連板圖', '板廠 DFM']
+            }
+        };
+
+        // --- 2. 應用程式狀態與記憶體檔案快取 ---
+        function cloneData(obj) {
+            return JSON.parse(JSON.stringify(obj));
+        }
+
+        function createDefaultProjects() {
+            const now = Date.now();
+            const p1 = {
+                id: 'proj_rfpc_v1',
+                name: 'RFPC_指紋辨識模組',
+                rev: 'Rev 1.0',
+                updatedAt: now,
+                rulesByStage: {
+                    design: cloneData(DEFAULT_RULES_DESIGN),
+                    production: cloneData(DEFAULT_RULES_PRODUCTION)
+                },
+                filesByStage: cloneData(INITIAL_FILES),
+                reportsByStage: cloneData(SAMPLE_REPORTS),
+                notesByStage: {
+                    design: '4層軟硬結合板 (RFPC)、最小線寬/線距 3/3 mil、USB 差分線 90Ω、指紋感測區',
+                    production: 'V-Cut 連板 2x3、含 6mm 工藝邊、雙面 Fiducial Mark'
+                },
+                activeTabByStage: { design: '全部', production: '全部' },
+                lastScanTimeByStage: { design: '範例資料', production: '範例資料' }
+            };
+
+            const p2DesignRules = cloneData(DEFAULT_RULES_DESIGN).map(r =>
+                r.id === 'DRC-09' ? { ...r, enabled: false } : r
+            );
+            const p2 = {
+                id: 'proj_ac220_v2',
+                name: 'AC220V_智慧開關主板',
+                rev: 'Rev 2.0',
+                updatedAt: now - 1000,
+                rulesByStage: {
+                    design: p2DesignRules,
+                    production: cloneData(DEFAULT_RULES_PRODUCTION)
+                },
+                filesByStage: {
+                    design: [
+                        { id: 'p2_d1', name: 'MainBoard_L1_Top.pdf', layer: 'L1 Top', size: '1.1 MB', type: 'pdf', isSample: true },
+                        { id: 'p2_d2', name: 'MainBoard_L4_Bot.pdf', layer: 'L4 Bottom', size: '1.0 MB', type: 'pdf', isSample: true }
+                    ],
+                    production: [
+                        { id: 'p2_p1', name: 'AC220V_機構單板圖_R2.pdf', layer: '機構單板圖', size: '1.5 MB', type: 'pdf', isSample: true },
+                        { id: 'p2_p2', name: 'AC220V_連板圖_2x2.pdf', layer: '連板圖', size: '1.9 MB', type: 'pdf', isSample: true }
+                    ]
+                },
+                reportsByStage: {
+                    design: [
+                        {
+                            id: 'p2_r1', severity: 'fail', layer: 'L1 Top', ruleId: 'DRC-08',
+                            ruleName: '高壓/電池迴路爬電距離',
+                            issue: 'AC 220V L/N 進線端保險絲焊盤與低壓 5V GND 覆銅邊緣間距僅 3.8mm，未達安規 6.0mm 爬電距離標準。',
+                            suggestion: '將低壓側 GND 覆銅退縮至少 2.5mm，並於高低壓隔離帶加開 2.0mm 寬之機構隔離槽 (Air Slot)。'
+                        },
+                        {
+                            id: 'p2_r2', severity: 'pass', layer: 'L4 Bottom', ruleId: 'DRC-01',
+                            ruleName: '最小線寬與線距 >= 3/3 mil',
+                            issue: '底層所有電源與訊號線寬均大於 8 mil，符合 2 層板 1oz 銅厚規範。',
+                            suggestion: '無需修改，維持目前設計即可。'
+                        }
+                    ],
+                    production: [
+                        {
+                            id: 'p2_pr1', severity: 'warning', layer: '連板圖', ruleId: 'DFM-03',
+                            ruleName: '工藝邊 (Breakaway Rail) 寬度與定位孔',
+                            issue: '2x2 連板左右工藝邊寬度標示為 4.0mm，略小於一般 SMT 軌道夾持建議值 (5.0mm)。',
+                            suggestion: '建議將工藝邊加寬至 5.0mm 並確認 Ø2.0mm 定位孔中心距板邊 2.5mm。'
+                        }
+                    ]
+                },
+                notesByStage: {
+                    design: '2層板 FR-4 1.6mm、1oz 銅厚、高壓 220V 爬電距離 >= 6mm',
+                    production: 'V-Cut 連板 2x2、板厚 1.6mm、含工藝邊'
+                },
+                activeTabByStage: { design: '全部', production: '全部' },
+                lastScanTimeByStage: { design: '範例資料', production: '範例資料' }
+            };
+
+            return [p1, p2];
+        }
+
+        let projects = createDefaultProjects();
+        let currentProjectId = projects[0].id;
+        let currentStage = 'design';
+        let modalRuleStage = 'design';
+        let projectModalMode = 'create';
+        let pendingDeleteConfirm = false;
+        let isAnalyzing = false;
+
+        // 檔案二進位快取（避免將大型 Base64 寫入 Firestore 超過 1MB 限制）
+        const fileBinaryCache = new Map(); // fileId -> { base64Data, mimeType, previewUrl }
+
+        // 指向目前作用中專案的參考
+        let rulesByStage = projects[0].rulesByStage;
+        let filesByStage = projects[0].filesByStage;
+        let reportsByStage = projects[0].reportsByStage;
+        let notesByStage = projects[0].notesByStage;
+        let activeTabByStage = projects[0].activeTabByStage;
+
+        // Firebase 狀態
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'pcb-layout-ai-checker';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeProjects = null;
+        let saveDebounceTimer = null;
+
+        // API Key 密碼保險箱狀態（不使用 localStorage，加密後存於 Firestore 或單次工作階段記憶體）
+        let encryptedVaultPayload = null;
+        let unlockedApiKey = null;
+
+        function getCurrentProject() {
+            return projects.find(p => p.id === currentProjectId) || projects[0];
+        }
+
+        function bindProjectRefs(proj) {
+            currentProjectId = proj.id;
+            rulesByStage = proj.rulesByStage;
+            filesByStage = proj.filesByStage;
+            reportsByStage = proj.reportsByStage;
+            notesByStage = proj.notesByStage;
+            activeTabByStage = proj.activeTabByStage;
+        }
+
+        // --- 3. Firebase 初始化與雲端同步 ---
+        function setCloudStatus(state, text) {
+            const badge = document.getElementById('cloudStatusBadge');
+            const label = document.getElementById('cloudStatusText');
+            if (!badge || !label) return;
+            label.textContent = text;
+            if (state === 'synced') {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 text-[11px]';
+            } else if (state === 'saving') {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-[11px]';
+            } else {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[11px]';
+            }
+        }
+
+        function sanitizeProjectForFirestore(proj) {
+            const clean = cloneData(proj);
+            ['design', 'production'].forEach(st => {
+                if (Array.isArray(clean.filesByStage?.[st])) {
+                    clean.filesByStage[st] = clean.filesByStage[st].map(f => ({
+                        id: f.id,
+                        name: f.name,
+                        layer: f.layer,
+                        size: f.size,
+                        type: f.type,
+                        isSample: Boolean(f.isSample)
+                    }));
+                }
+            });
+            clean.updatedAt = Date.now();
+            return clean;
+        }
+
+        async function persistProjectToCloud(proj) {
+            if (!db || !currentUser || !proj) return;
+            try {
+                setCloudStatus('saving', '同步中...');
+                const cleanProj = sanitizeProjectForFirestore(proj);
+                const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'projects', proj.id);
+                await setDoc(docRef, cleanProj);
+                setCloudStatus('synced', '雲端已同步');
+            } catch (err) {
+                console.error('Firestore 儲存失敗:', err);
+                setCloudStatus('offline', '同步異常');
+            }
+        }
+
+        function scheduleProjectSync() {
+            const proj = getCurrentProject();
+            if (!proj) return;
+            proj.updatedAt = Date.now();
+            if (!db || !currentUser) return;
+            clearTimeout(saveDebounceTimer);
+            saveDebounceTimer = setTimeout(() => {
+                persistProjectToCloud(proj);
+            }, 600);
+        }
+
+        async function deleteProjectFromCloud(projectId) {
+            if (!db || !currentUser) return;
+            try {
+                setCloudStatus('saving', '同步中...');
+                const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'projects', projectId);
+                await deleteDoc(docRef);
+                setCloudStatus('synced', '雲端已同步');
+            } catch (err) {
+                console.error('Firestore 刪除失敗:', err);
+            }
+        }
+
+        async function initFirebase() {
+            try {
+                let config = null;
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    config = JSON.parse(__firebase_config);
+                } else if (USER_FIREBASE_CONFIG) {
+                    config = USER_FIREBASE_CONFIG;
+                }
+
+                if (!config) {
+                    setCloudStatus('offline', '單機模式（未設 Firebase）');
+                    return;
+                }
+
+                const app = initializeApp(config);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // RULE 3: 先完成驗證再進行任何 Firestore 查詢
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+                if (!currentUser) return;
+
+                // 讀取加密儲存的 API Key 保險箱（如有）
+                try {
+                    const vaultRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'api_vault');
+                    const vaultSnap = await getDoc(vaultRef);
+                    if (vaultSnap.exists() && vaultSnap.data()?.payload) {
+                        encryptedVaultPayload = vaultSnap.data().payload;
+                        updateApiKeyHeaderStatus();
+                    }
+                } catch (vaultErr) {
+                    console.error('讀取金鑰保險箱失敗:', vaultErr);
+                }
+
+                // RULE 1 & RULE 2: 嚴格路徑 + 簡單集合查詢（記憶體內排序）
+                const projectsCol = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'projects');
+                unsubscribeProjects = onSnapshot(
+                    projectsCol,
+                    async (snapshot) => {
+                        if (snapshot.empty) {
+                            // 首次連線：將預設範例專案寫入雲端
+                            for (const p of projects) {
+                                await persistProjectToCloud(p);
+                            }
+                            setCloudStatus('synced', '雲端已同步');
+                            return;
+                        }
+
+                        const cloudProjects = [];
+                        snapshot.forEach(docSnap => {
+                            const data = docSnap.data();
+                            if (data && data.id && data.name) {
+                                cloudProjects.push(data);
+                            }
+                        });
+
+                        if (cloudProjects.length > 0) {
+                            cloudProjects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                            projects = cloudProjects;
+                            const active = projects.find(p => p.id === currentProjectId) || projects[0];
+                            bindProjectRefs(active);
+                            renderProjectSelector();
+                            renderCurrentStageUI();
+                        }
+                        setCloudStatus('synced', '雲端已同步');
+                    },
+                    (error) => {
+                        console.error('Firestore 監聽失敗:', error);
+                        setCloudStatus('offline', '雲端連線失敗');
+                    }
+                );
+            } catch (err) {
+                console.error('Firebase 初始化失敗:', err);
+                setCloudStatus('offline', '單機模式');
+            }
+        }
+
+        // --- 4. 專案管理與切換 ---
+        function renderProjectSelector() {
+            const select = document.getElementById('projectSelect');
+            const revBadge = document.getElementById('projectRevBadge');
+            const proj = getCurrentProject();
+            if (!select || !proj) return;
+
+            select.innerHTML = projects.map(p =>
+                `<option value="${escapeHtml(p.id)}" ${p.id === currentProjectId ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.rev)})</option>`
+            ).join('');
+            if (revBadge) revBadge.textContent = proj.rev;
+        }
+
+        function switchProject(projectId) {
+            if (isAnalyzing) {
+                showToast('分析進行中，請稍候再切換專案', 'warning');
+                renderProjectSelector();
+                return;
+            }
+            const paramEl = document.getElementById('paramNotes');
+            if (paramEl) {
+                notesByStage[currentStage] = paramEl.value;
+            }
+
+            const target = projects.find(p => p.id === projectId);
+            if (!target) return;
+
+            bindProjectRefs(target);
+            renderProjectSelector();
+            renderCurrentStageUI();
+            showToast(`已切換至專案「${target.name} (${target.rev})」`, 'info');
+        }
+        window.switchProject = switchProject;
+
+        function openProjectModal(mode) {
+            if (isAnalyzing) {
+                showToast('分析進行中，請稍候操作', 'warning');
+                return;
+            }
+            projectModalMode = mode;
+            pendingDeleteConfirm = false;
+            const proj = getCurrentProject();
+            const titleEl = document.getElementById('projectModalTitle');
+            const nameInput = document.getElementById('projNameInput');
+            const revInput = document.getElementById('projRevInput');
+            const revOpts = document.getElementById('projRevisionOptions');
+            const delSec = document.getElementById('projDeleteSection');
+            const delBtn = document.getElementById('projDeleteBtn');
+            const delHint = document.getElementById('projDeleteHint');
+            const submitBtn = document.getElementById('projSubmitBtn');
+
+            revOpts.classList.add('hidden');
+            revOpts.classList.remove('flex');
+            delSec.classList.add('hidden');
+            delBtn.textContent = '刪除專案';
+            delHint.textContent = '刪除此專案將移除該專案內所有設定';
+
+            if (mode === 'create') {
+                titleEl.innerHTML = '<i class="fa-solid fa-folder-plus text-emerald-400"></i> 新增專案';
+                nameInput.value = '';
+                revInput.value = 'Rev 1.0';
+                submitBtn.textContent = '建立新專案';
+            } else if (mode === 'revision') {
+                titleEl.innerHTML = '<i class="fa-solid fa-code-branch text-indigo-400"></i> 建立改版專案';
+                nameInput.value = proj.name;
+                revInput.value = suggestNextRev(proj.rev);
+                revOpts.classList.remove('hidden');
+                revOpts.classList.add('flex');
+                document.getElementById('copyRulesChk').checked = true;
+                document.getElementById('copyNotesChk').checked = true;
+                document.getElementById('copyFilesChk').checked = false;
+                submitBtn.textContent = '建立改版副本';
+            } else {
+                titleEl.innerHTML = '<i class="fa-solid fa-pen-to-square text-cyan-400"></i> 編輯專案資訊';
+                nameInput.value = proj.name;
+                revInput.value = proj.rev;
+                delSec.classList.remove('hidden');
+                submitBtn.textContent = '儲存變更';
+            }
+
+            const modal = document.getElementById('projectModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => nameInput.focus(), 50);
+        }
+        window.openProjectModal = openProjectModal;
+
+        function closeProjectModal() {
+            const modal = document.getElementById('projectModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingDeleteConfirm = false;
+        }
+        window.closeProjectModal = closeProjectModal;
+
+        function suggestNextRev(revStr) {
+            const match = String(revStr || '').match(/^(.*?)(\d+)(?:\.(\d+))?$/);
+            if (!match) return (revStr ? revStr + '_v2' : 'Rev 1.1');
+            const prefix = match[1];
+            const major = parseInt(match[2], 10);
+            if (match[3] !== undefined) {
+                return `${prefix}${major}.${parseInt(match[3], 10) + 1}`;
+            }
+            return `${prefix}${major + 1}`;
+        }
+
+        function submitProjectModal() {
+            const name = document.getElementById('projNameInput').value.trim();
+            const rev = document.getElementById('projRevInput').value.trim() || 'Rev 1.0';
+            if (!name) {
+                showToast('請輸入專案名稱', 'warning');
+                return;
+            }
+
+            const paramEl = document.getElementById('paramNotes');
+            if (paramEl) notesByStage[currentStage] = paramEl.value;
+            const currentProj = getCurrentProject();
+
+            if (projectModalMode === 'edit') {
+                currentProj.name = name;
+                currentProj.rev = rev;
+                renderProjectSelector();
+                scheduleProjectSync();
+                closeProjectModal();
+                showToast(`已更新專案「${name} (${rev})」`, 'success');
+                return;
+            }
+
+            const newId = 'proj_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            let newProject;
+
+            if (projectModalMode === 'revision') {
+                const copyRules = document.getElementById('copyRulesChk').checked;
+                const copyNotes = document.getElementById('copyNotesChk').checked;
+                const copyFiles = document.getElementById('copyFilesChk').checked;
+                newProject = {
+                    id: newId,
+                    name,
+                    rev,
+                    updatedAt: Date.now(),
+                    rulesByStage: copyRules ? cloneData(currentProj.rulesByStage) : {
+                        design: cloneData(DEFAULT_RULES_DESIGN),
+                        production: cloneData(DEFAULT_RULES_PRODUCTION)
+                    },
+                    filesByStage: copyFiles ? cloneData(currentProj.filesByStage) : { design: [], production: [] },
+                    reportsByStage: copyFiles ? cloneData(currentProj.reportsByStage) : { design: [], production: [] },
+                    notesByStage: copyNotes ? cloneData(currentProj.notesByStage) : { design: '', production: '' },
+                    activeTabByStage: { design: '全部', production: '全部' },
+                    lastScanTimeByStage: { design: '尚未掃描', production: '尚未掃描' }
+                };
+            } else {
+                newProject = {
+                    id: newId,
+                    name,
+                    rev,
+                    updatedAt: Date.now(),
+                    rulesByStage: {
+                        design: cloneData(DEFAULT_RULES_DESIGN),
+                        production: cloneData(DEFAULT_RULES_PRODUCTION)
+                    },
+                    filesByStage: { design: [], production: [] },
+                    reportsByStage: { design: [], production: [] },
+                    notesByStage: { design: '', production: '' },
+                    activeTabByStage: { design: '全部', production: '全部' },
+                    lastScanTimeByStage: { design: '尚未掃描', production: '尚未掃描' }
+                };
+            }
+
+            projects.unshift(newProject);
+            closeProjectModal();
+            bindProjectRefs(newProject);
+            renderProjectSelector();
+            renderCurrentStageUI();
+            persistProjectToCloud(newProject);
+            showToast(`已建立專案「${name} (${rev})」`, 'success');
+        }
+        window.submitProjectModal = submitProjectModal;
+
+        function handleDeleteProjectClick() {
+            if (projects.length <= 1) {
+                showToast('至少需保留一個專案，無法刪除', 'warning');
+                return;
+            }
+            const delBtn = document.getElementById('projDeleteBtn');
+            const delHint = document.getElementById('projDeleteHint');
+            if (!pendingDeleteConfirm) {
+                pendingDeleteConfirm = true;
+                delBtn.textContent = '確認永久刪除？';
+                delHint.textContent = '請再次點擊按鈕以確認刪除目前專案';
+                return;
+            }
+            const removed = getCurrentProject();
+            projects = projects.filter(p => p.id !== currentProjectId);
+            closeProjectModal();
+            deleteProjectFromCloud(removed.id);
+            switchProject(projects[0].id);
+            showToast(`已刪除專案「${removed.name} (${removed.rev})」`, 'info');
+        }
+        window.handleDeleteProjectClick = handleDeleteProjectClick;
+
+        function exportProjectFile() {
+            const paramEl = document.getElementById('paramNotes');
+            if (paramEl) notesByStage[currentStage] = paramEl.value;
+            const proj = getCurrentProject();
+            const safeName = `${proj.name}_${proj.rev}`.replace(/[\\/:*?"<>|\s]+/g, '_');
+            const exportObj = {
+                schemaVersion: 1,
+                exportedAt: new Date().toISOString(),
+                project: sanitizeProjectForFirestore(proj)
+            };
+            downloadFile(`${safeName}_pcb_project.json`, JSON.stringify(exportObj, null, 2), 'application/json;charset=utf-8;');
+            showToast(`已匯出專案備份檔「${proj.name} (${proj.rev})」`, 'success');
+        }
+        window.exportProjectFile = exportProjectFile;
+
+        function importProjectFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const projData = parsed.project || parsed;
+                    if (!projData || !projData.name || !projData.rulesByStage) {
+                        throw new Error('格式不符');
+                    }
+                    const importedProj = {
+                        id: 'proj_imp_' + Date.now(),
+                        name: projData.name,
+                        rev: projData.rev || 'Rev 1.0',
+                        updatedAt: Date.now(),
+                        rulesByStage: {
+                            design: Array.isArray(projData.rulesByStage.design) ? projData.rulesByStage.design : cloneData(DEFAULT_RULES_DESIGN),
+                            production: Array.isArray(projData.rulesByStage.production) ? projData.rulesByStage.production : cloneData(DEFAULT_RULES_PRODUCTION)
+                        },
+                        filesByStage: projData.filesByStage || { design: [], production: [] },
+                        reportsByStage: projData.reportsByStage || { design: [], production: [] },
+                        notesByStage: projData.notesByStage || { design: '', production: '' },
+                        activeTabByStage: projData.activeTabByStage || { design: '全部', production: '全部' },
+                        lastScanTimeByStage: projData.lastScanTimeByStage || { design: '已匯入', production: '已匯入' }
+                    };
+                    projects.unshift(importedProj);
+                    bindProjectRefs(importedProj);
+                    renderProjectSelector();
+                    renderCurrentStageUI();
+                    persistProjectToCloud(importedProj);
+                    showToast(`已成功匯入專案「${importedProj.name} (${importedProj.rev})」`, 'success');
+                } catch (err) {
+                    showToast('匯入專案檔失敗，請確認檔案為本工具匯出之 .json 格式', 'warning');
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        }
+        window.importProjectFile = importProjectFile;
+
+        // --- 5. 雙階段切換與介面渲染 ---
+        function switchStage(stage) {
+            if (isAnalyzing) {
+                showToast('分析進行中，請稍候再切換階段', 'warning');
+                return;
+            }
+            const paramElCurrent = document.getElementById('paramNotes');
+            if (paramElCurrent) {
+                notesByStage[currentStage] = paramElCurrent.value;
+            }
+            currentStage = stage;
+            renderCurrentStageUI();
+        }
+        window.switchStage = switchStage;
+
+        function renderCurrentStageUI() {
+            const stage = currentStage;
+            const cfg = STAGE_CONFIG[stage];
+            const isProd = stage === 'production';
+
+            const btnDesign = document.getElementById('stageBtnDesign');
+            const btnProd = document.getElementById('stageBtnProduction');
+            if (btnDesign && btnProd) {
+                if (isProd) {
+                    btnDesign.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60';
+                    btnProd.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 bg-gradient-to-r from-amber-600 to-indigo-600 text-white shadow-md shadow-indigo-900/40';
+                } else {
+                    btnDesign.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md shadow-blue-900/40';
+                    btnProd.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60';
+                }
+            }
+
+            document.getElementById('brandIconBox').className = isProd
+                ? 'w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-900/40 shrink-0 transition-all'
+                : 'w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-900/40 shrink-0 transition-all';
+            document.getElementById('stageBadge').className = isProd
+                ? 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium transition-colors'
+                : 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-medium transition-colors';
+            document.getElementById('stageBadgeDot').className = isProd
+                ? 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse'
+                : 'w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse';
+            document.getElementById('stageBadgeLabel').textContent = cfg.badgeLabel;
+            document.getElementById('rulesBtnIcon').className = isProd ? 'fa-solid fa-sliders text-amber-400' : 'fa-solid fa-sliders text-cyan-400';
+
+            document.getElementById('leftPanelTitle').innerHTML = isProd
+                ? `<i class="fa-solid fa-industry text-amber-400"></i> ${cfg.leftTitle}`
+                : `<i class="fa-solid fa-layer-group text-cyan-400"></i> ${cfg.leftTitle}`;
+            document.getElementById('dropzoneIcon').className = isProd
+                ? 'fa-solid fa-cloud-arrow-up text-xl text-amber-400'
+                : 'fa-solid fa-cloud-arrow-up text-xl text-cyan-400';
+            document.getElementById('dropzoneTitle').textContent = cfg.dropzoneTitle;
+            document.getElementById('dropzoneSubtitle').innerHTML = cfg.dropzoneSubtitle;
+
+            const paramEl = document.getElementById('paramNotes');
+            paramEl.placeholder = cfg.paramPlaceholder;
+            paramEl.value = notesByStage[stage] || '';
+
+            const analyzeBtn = document.getElementById('analyzeBtn');
+            analyzeBtn.className = isProd
+                ? 'w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-600 to-indigo-600 hover:from-amber-500 hover:to-indigo-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-indigo-900/40 flex items-center justify-center gap-2.5 transition-all cursor-pointer'
+                : 'w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-blue-900/40 flex items-center justify-center gap-2.5 transition-all cursor-pointer';
+            document.getElementById('analyzeBtnText').textContent = cfg.analyzeBtnText;
+
+            document.getElementById('tipCard').className = isProd
+                ? 'bg-amber-950/20 border border-amber-800/30 rounded-xl p-3.5 text-xs text-slate-300 leading-relaxed flex gap-3 transition-colors'
+                : 'bg-blue-950/20 border border-blue-800/30 rounded-xl p-3.5 text-xs text-slate-300 leading-relaxed flex gap-3 transition-colors';
+            document.getElementById('tipIcon').className = isProd
+                ? 'fa-solid fa-circle-info text-amber-400 mt-0.5 shrink-0'
+                : 'fa-solid fa-circle-info text-blue-400 mt-0.5 shrink-0';
+            document.getElementById('tipText').innerHTML = cfg.tipHtml;
+
+            document.getElementById('statCountLabel').textContent = cfg.statCountLabel;
+            document.getElementById('statLayers').textContent = filesByStage[stage].length;
+            document.getElementById('statLayers').className = isProd
+                ? 'text-2xl font-bold font-mono text-amber-300 mt-1'
+                : 'text-2xl font-bold font-mono text-cyan-300 mt-1';
+            document.getElementById('statCountIconBox').className = isProd
+                ? 'w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400'
+                : 'w-10 h-10 rounded-lg bg-cyan-500/10 flex items-center justify-center text-cyan-400';
+            document.getElementById('reportTitle').textContent = cfg.reportTitle;
+
+            const proj = getCurrentProject();
+            const scanLabel = proj.lastScanTimeByStage?.[stage] || '尚未掃描';
+            document.getElementById('lastScanTime').textContent = `上次掃描：${scanLabel}`;
+
+            updateRuleCounts();
+            renderQuickTags();
+            renderFileList();
+            renderTabs();
+            renderReports();
+        }
+
+        function renderQuickTags() {
+            const container = document.getElementById('quickTagsContainer');
+            if (!container) return;
+            const tags = STAGE_CONFIG[currentStage].quickTags;
+            const isProd = currentStage === 'production';
+            container.innerHTML = tags.map(tag => `
+                <button type="button" onclick="appendQuickTag('${escapeHtml(tag)}')"
+                    class="px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer
+                    ${isProd
+                        ? 'bg-amber-500/10 text-amber-300 border-amber-500/25 hover:bg-amber-500/20'
+                        : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25 hover:bg-cyan-500/20'}">
+                    + ${escapeHtml(tag)}
+                </button>
+            `).join('');
+        }
+
+        function appendQuickTag(tag) {
+            const el = document.getElementById('paramNotes');
+            const current = el.value.trim();
+            if (current.includes(tag)) {
+                showToast(`已包含「${tag}」`, 'info');
+                return;
+            }
+            el.value = current ? `${current}、${tag}` : tag;
+            notesByStage[currentStage] = el.value;
+            scheduleProjectSync();
+        }
+        window.appendQuickTag = appendQuickTag;
+
+        // --- 6. 檔案上傳、Base64 讀取與列表管理 ---
+        function detectLayerFromName(name) {
+            const n = name.toLowerCase();
+            if (currentStage === 'production') {
+                if (n.includes('panel') || n.includes('連板') || n.includes('拼板') || n.includes('v-cut') || n.includes('郵票')) return '連板圖';
+                if (n.includes('dfm') || n.includes('eq') || n.includes('板廠')) return '板廠 DFM';
+                return '機構單板圖';
+            }
+            if (n.includes('mask') || n.includes('sm') || n.includes('防焊')) return 'Solder Mask';
+            if (n.includes('silk') || n.includes('ss') || n.includes('絲印') || n.includes('文字')) return 'Silkscreen';
+            if (n.includes('l2') || n.includes('gnd')) return 'L2 GND';
+            if (n.includes('l3') || n.includes('inner') || n.includes('sig')) return 'L3 Signal';
+            if (n.includes('l4') || n.includes('bot') || n.includes('bottom')) return 'L4 Bottom';
+            return 'L1 Top';
+        }
+
+        function readFileAsBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const result = String(reader.result || '');
+                    const base64 = result.includes(',') ? result.split(',')[1] : result;
+                    resolve(base64);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleFiles(fileListObj) {
+            if (!fileListObj || fileListObj.length === 0) return;
+            const list = Array.from(fileListObj);
+            // 若目前清單全是範例檔案，首次上傳真實檔案時自動清掉範例檔，避免混淆
+            if (filesByStage[currentStage].length > 0 && filesByStage[currentStage].every(f => f.isSample)) {
+                filesByStage[currentStage] = [];
+            }
+
+            for (const file of list) {
+                const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+                const mimeType = isPdf ? 'application/pdf' : (file.type || 'image/png');
+                const id = 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+                const previewUrl = (!isPdf && mimeType.startsWith('image/')) ? URL.createObjectURL(file) : null;
+
+                try {
+                    const base64Data = await readFileAsBase64(file);
+                    fileBinaryCache.set(id, { base64Data, mimeType, previewUrl });
+                } catch (err) {
+                    console.error('讀取檔案失敗:', err);
+                }
+
+                filesByStage[currentStage].push({
+                    id,
+                    name: file.name,
+                    layer: detectLayerFromName(file.name),
+                    size: formatBytes(file.size),
+                    type: isPdf ? 'pdf' : 'image',
+                    isSample: false
+                });
+            }
+
+            renderFileList();
+            document.getElementById('statLayers').textContent = filesByStage[currentStage].length;
+            scheduleProjectSync();
+            showToast(`已載入 ${list.length} 個真實圖檔，可點擊下方開始 AI 分析`, 'success');
+        }
+        window.handleFiles = handleFiles;
+
+        function removeFile(id) {
+            fileBinaryCache.delete(id);
+            filesByStage[currentStage] = filesByStage[currentStage].filter(f => f.id !== id);
+            renderFileList();
+            document.getElementById('statLayers').textContent = filesByStage[currentStage].length;
+            scheduleProjectSync();
+        }
+        window.removeFile = removeFile;
+
+        function clearAllFiles() {
+            filesByStage[currentStage].forEach(f => fileBinaryCache.delete(f.id));
+            filesByStage[currentStage] = [];
+            renderFileList();
+            document.getElementById('statLayers').textContent = 0;
+            scheduleProjectSync();
+            showToast('已清空目前階段檔案清單', 'info');
+        }
+        window.clearAllFiles = clearAllFiles;
+
+        function changeFileLayer(id, newLayer) {
+            const target = filesByStage[currentStage].find(f => f.id === id);
+            if (target) {
+                target.layer = newLayer;
+                scheduleProjectSync();
+            }
+        }
+        window.changeFileLayer = changeFileLayer;
+
+        function renderFileList() {
+            const files = filesByStage[currentStage];
+            const cats = STAGE_CONFIG[currentStage].categories.filter(c => c !== '全部');
+            const isProd = currentStage === 'production';
+            const ul = document.getElementById('fileList');
+            document.getElementById('fileCount').textContent = files.length;
+
+            if (files.length === 0) {
+                ul.innerHTML = `<li class="text-center py-6 text-xs text-slate-500 border border-dashed border-eng-border rounded-lg">尚未載入任何圖檔，請拖曳 PDF 或截圖至此</li>`;
+                return;
+            }
+
+            ul.innerHTML = files.map(f => {
+                const cached = fileBinaryCache.get(f.id);
+                const previewUrl = cached?.previewUrl || null;
+                const hasRealData = Boolean(cached?.base64Data);
+
+                const iconHtml = f.type === 'pdf'
+                    ? `<div class="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0"><i class="fa-solid fa-file-pdf"></i></div>`
+                    : (previewUrl
+                        ? `<img src="${previewUrl}" onclick="openPreviewModal('${escapeHtml(f.name)}', '${previewUrl}')" class="w-8 h-8 rounded-lg object-cover border border-slate-600 cursor-pointer shrink-0 hover:opacity-80" alt="thumb">`
+                        : `<div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0"><i class="fa-regular fa-image"></i></div>`
+                    );
+
+                const layerSelectOptions = cats.map(l =>
+                    `<option value="${escapeHtml(l)}" ${f.layer === l ? 'selected' : ''}>${escapeHtml(l)}</option>`
+                ).join('');
+
+                const statusTag = f.isSample
+                    ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">範例</span>`
+                    : (hasRealData
+                        ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">就緒</span>`
+                        : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300" title="重新整理後需重新拖入原檔以供 AI 視覺掃描">僅紀錄</span>`
+                    );
+
+                return `
+                    <li class="flex items-center gap-2.5 p-2 rounded-lg bg-eng-bg border border-eng-border hover:border-slate-600 transition-colors">
+                        ${iconHtml}
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs font-medium text-slate-200 truncate font-mono" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</p>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <select onchange="changeFileLayer('${escapeHtml(f.id)}', this.value)" class="text-[10px] font-medium bg-slate-800 ${isProd ? 'text-amber-300' : 'text-cyan-300'} border border-slate-700 rounded px-1.5 py-0.5 outline-none cursor-pointer">
+                                    ${layerSelectOptions}
+                                </select>
+                                <span class="text-[10px] text-slate-500 font-mono">${escapeHtml(f.size)}</span>
+                                ${statusTag}
+                            </div>
+                        </div>
+                        <button type="button" onclick="removeFile('${escapeHtml(f.id)}')" class="w-7 h-7 rounded hover:bg-rose-500/15 text-slate-500 hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer shrink-0" title="移除">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
+                    </li>
+                `;
+            }).join('');
+        }
+
+        // --- 7. Gemini AI 視覺 / PDF 審查分析（含指數退避重試） ---
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                const response = await fetch(url, options);
+                if (response.ok) return response;
+                if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+                    await new Promise(r => setTimeout(r, delay));
+                    delay *= 2;
+                    continue;
+                }
+                const errText = await response.text();
+                throw new Error(`API 錯誤 (${response.status}): ${errText.slice(0, 180)}`);
+            }
+        }
+
+        async function startAnalysis() {
+            if (isAnalyzing) return;
+            const files = filesByStage[currentStage];
+            if (files.length === 0) {
+                showToast('請先拖入至少一個圖檔或 PDF 報告', 'warning');
+                return;
+            }
+            const enabledRules = rulesByStage[currentStage].filter(r => r.enabled);
+            if (enabledRules.length === 0) {
+                showToast('請先在「規則設定」中勾選至少一條規則', 'warning');
+                return;
+            }
+
+            // 檢查是否有真實上傳的檔案可供 AI 視覺讀取
+            const realFilesWithData = files.filter(f => !f.isSample && fileBinaryCache.has(f.id));
+            const paramEl = document.getElementById('paramNotes');
+            if (paramEl) notesByStage[currentStage] = paramEl.value;
+
+            const isProd = currentStage === 'production';
+            const proj = getCurrentProject();
+
+            isAnalyzing = true;
+            const btn = document.getElementById('analyzeBtn');
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-not-allowed');
+
+            const progContainer = document.getElementById('progressContainer');
+            const progBar = document.getElementById('progressBar');
+            const progStatus = document.getElementById('progressStatus');
+            const progPercent = document.getElementById('progressPercent');
+
+            progContainer.classList.remove('hidden');
+            progContainer.classList.add('flex');
+            progBar.className = isProd
+                ? 'h-full bg-gradient-to-r from-amber-500 to-indigo-400 w-0 transition-all duration-300'
+                : 'h-full bg-gradient-to-r from-blue-500 to-cyan-400 w-0 transition-all duration-300';
+
+            const updateProgress = (pct, msg) => {
+                progBar.style.width = pct + '%';
+                progPercent.textContent = pct + '%';
+                progStatus.innerHTML = pct < 100
+                    ? `<i class="fa-solid fa-spinner fa-spin"></i> ${msg}`
+                    : `<i class="fa-solid fa-circle-check text-emerald-400"></i> ${msg}`;
+            };
+
+            try {
+                // 若全部為範例檔案（無真實二進位圖檔），執行快速示範模式並提示使用者上傳真實檔案
+                if (realFilesWithData.length === 0) {
+                    updateProgress(35, '偵測到範例檔案，執行介面示範掃描...');
+                    await new Promise(r => setTimeout(r, 450));
+                    updateProgress(75, `套用 ${enabledRules.length} 條 Check List 規則整理示範報告...`);
+                    await new Promise(r => setTimeout(r, 450));
+                    updateProgress(100, '示範掃描完成！上傳真實 PDF/截圖即可啟動 Gemini AI 審查。');
+                    await new Promise(r => setTimeout(r, 400));
+
+                    const nowStr = new Date().toTimeString().slice(0, 8) + ' (示範)';
+                    proj.lastScanTimeByStage[currentStage] = nowStr;
+                    document.getElementById('lastScanTime').textContent = `上次掃描：${nowStr}`;
+                    renderReports();
+                    showToast('目前為範例檔案。拖曳你的真實 PDF 或截圖進來，即可啟用 Gemini AI 實際看圖審查！', 'info');
+                    return;
+                }
+
+                // 真實呼叫 Gemini AI 視覺 / PDF 分析
+                updateProgress(20, `打包 ${realFilesWithData.length} 份圖檔與 ${enabledRules.length} 條規範...`);
+
+                const stageName = isProd ? '生產階段（機構單板圖 / 連板圖 / 板廠 DFM EQ）' : '設計階段（PADS PCB Layout / Gerber 各層檢查）';
+                const validCategories = STAGE_CONFIG[currentStage].categories.filter(c => c !== '全部');
+
+                const rulesText = enabledRules.map(r => `- [${r.id}] (${r.category}) ${r.name}：${r.desc}`).join('\n');
+                const fileManifest = realFilesWithData.map((f, i) => `${i + 1}. 檔名：${f.name}｜指定層別/類別：${f.layer}`).join('\n');
+
+                const systemPrompt = `你是一位擁有 15 年以上實務經驗的資深硬體工程師（精通 PADS Layout、Gerber 審查、RFPC 軟硬結合板、高速阻抗、ESD 防護、機構單板/連板 Panelization 與板廠 DFM EQ 處理）。
+請使用繁體中文，嚴謹且具體地依據使用者提供的 Check List 與圖面進行審查，指出實質風險並給出可直接執行的修改建議。
+若某項規則在圖面中明顯符合標準，也請列入 pass 項目；若因解析度或單一視角無法百分之百量測但存在潛在風險，請列為 warning 並說明應在 PADS / CAM350 中確認的具體數值。`;
+
+                const userPrompt = `請針對以下專案執行「${stageName}」審查：
+- 專案名稱：${proj.name} (${proj.rev})
+- 補充關鍵參數：${notesByStage[currentStage] || '無特別補充'}
+- 本次上傳檔案清單：
+${fileManifest}
+
+【必須核對的 Check List 規則】：
+${rulesText}
+
+請仔細檢視附上的每份圖片或 PDF 圖面，針對有風險或需確認的地方逐項列出（layer 欄位請優先從 [${validCategories.join(', ')}] 中選擇最對應的類別）。`;
+
+                const parts = [{ text: userPrompt }];
+                for (const f of realFilesWithData) {
+                    const cached = fileBinaryCache.get(f.id);
+                    if (cached && cached.base64Data) {
+                        parts.push({
+                            inlineData: {
+                                mimeType: cached.mimeType,
+                                data: cached.base64Data
+                            }
+                        });
+                    }
+                }
+
+                const payload = {
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    contents: [{ role: 'user', parts }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: {
+                            type: 'OBJECT',
+                            properties: {
+                                findings: {
+                                    type: 'ARRAY',
+                                    items: {
+                                        type: 'OBJECT',
+                                        properties: {
+                                            severity: { type: 'STRING', enum: ['fail', 'warning', 'pass'] },
+                                            layer: { type: 'STRING' },
+                                            ruleId: { type: 'STRING' },
+                                            ruleName: { type: 'STRING' },
+                                            issue: { type: 'STRING' },
+                                            suggestion: { type: 'STRING' }
+                                        },
+                                        required: ['severity', 'layer', 'ruleId', 'ruleName', 'issue', 'suggestion']
+                                    }
+                                }
+                            },
+                            required: ['findings']
+                        }
+                    }
+                };
+
+                updateProgress(55, 'Gemini 資深硬體工程師 AI 正在逐層檢視圖面...');
+                const apiKey = unlockedApiKey || '';
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                updateProgress(88, '解析審查結果並建立結構化建議報告...');
+                const result = await response.json();
+                const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!rawText) throw new Error('AI 未回傳有效內容，請確認 API Key 是否已解鎖或圖檔格式是否正確。');
+
+                const parsed = JSON.parse(rawText);
+                const findings = Array.isArray(parsed.findings) ? parsed.findings : [];
+
+                reportsByStage[currentStage] = findings.map((item, idx) => ({
+                    id: 'ai_' + Date.now() + '_' + idx,
+                    severity: ['fail', 'warning', 'pass'].includes(item.severity) ? item.severity : 'warning',
+                    layer: item.layer || validCategories[0],
+                    ruleId: item.ruleId || (isProd ? 'DFM' : 'DRC'),
+                    ruleName: item.ruleName || '設計規範檢查',
+                    issue: item.issue || '',
+                    suggestion: item.suggestion || ''
+                }));
+
+                const nowStr = new Date().toTimeString().slice(0, 8);
+                proj.lastScanTimeByStage[currentStage] = nowStr;
+                activeTabByStage[currentStage] = '全部';
+
+                updateProgress(100, `分析完成！共產出 ${reportsByStage[currentStage].length} 條審查項目。`);
+                await new Promise(r => setTimeout(r, 350));
+
+                document.getElementById('lastScanTime').textContent = `上次掃描：${nowStr}`;
+                document.getElementById('statLayers').textContent = files.length;
+                renderTabs();
+                renderReports();
+                scheduleProjectSync();
+                showToast(`Gemini AI 審查完成！共檢出 ${reportsByStage[currentStage].length} 筆項目`, 'success');
+            } catch (err) {
+                console.error('AI 分析錯誤:', err);
+                const hint = !unlockedApiKey ? '（若於 GitHub Pages 使用，請先點右上角「API Key」解鎖你的金鑰）' : '';
+                showToast(`分析失敗：${err.message} ${hint}`, 'warning');
+            } finally {
+                isAnalyzing = false;
+                btn.disabled = false;
+                btn.classList.remove('opacity-70', 'cursor-not-allowed');
+                progContainer.classList.add('hidden');
+                progContainer.classList.remove('flex');
+                progBar.style.width = '0%';
+            }
+        }
+        window.startAnalysis = startAnalysis;
+
+        // --- 8. 報告渲染與頁籤篩選 ---
+        function renderTabs() {
+            const cats = STAGE_CONFIG[currentStage].categories;
+            const reports = reportsByStage[currentStage];
+            const activeTab = activeTabByStage[currentStage];
+            const isProd = currentStage === 'production';
+            const container = document.getElementById('layerTabs');
+
+            // 將 AI 回傳中可能出現的新層別也納入篩選
+            const extraCats = reports.map(r => r.layer).filter(l => l && !cats.includes(l));
+            const allTabs = [...cats, ...new Set(extraCats)];
+
+            container.innerHTML = allTabs.map(layer => {
+                const isActive = activeTab === layer;
+                const count = layer === '全部' ? reports.length : reports.filter(r => r.layer === layer).length;
+                const activeCls = isProd
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+                const badgeCls = isProd ? 'bg-amber-500/30 text-amber-100' : 'bg-cyan-500/30 text-cyan-100';
+                return `
+                    <button type="button" onclick="setActiveTab('${escapeHtml(layer)}')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5
+                        ${isActive ? activeCls : 'bg-eng-bg text-slate-400 border border-eng-border hover:text-slate-200 hover:border-slate-600'}">
+                        <span>${escapeHtml(layer)}</span>
+                        <span class="font-mono text-[10px] px-1.5 rounded-full ${isActive ? badgeCls : 'bg-slate-800 text-slate-400'}">${count}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function setActiveTab(layer) {
+            activeTabByStage[currentStage] = layer;
+            renderTabs();
+            renderReports();
+        }
+        window.setActiveTab = setActiveTab;
+
+        function renderReports() {
+            const reports = reportsByStage[currentStage] || [];
+            const activeTab = activeTabByStage[currentStage] || '全部';
+
+            document.getElementById('statFail').textContent = reports.filter(r => r.severity === 'fail').length;
+            document.getElementById('statWarn').textContent = reports.filter(r => r.severity === 'warning').length;
+            document.getElementById('statPass').textContent = reports.filter(r => r.severity === 'pass').length;
+
+            const filtered = activeTab === '全部' ? reports : reports.filter(r => r.layer === activeTab);
+            const container = document.getElementById('reportList');
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-12 text-center border border-dashed border-eng-border rounded-xl bg-eng-bg/40">
+                        <i class="fa-solid fa-clipboard-list text-3xl text-slate-600 mb-3"></i>
+                        <p class="text-sm font-medium text-slate-300">目前篩選條件下尚無審查項目</p>
+                        <p class="text-xs text-slate-500 mt-1">請在左側拖曳 PDF / 圖檔後點擊「開始分析」按鈕</p>
+                    </div>`;
+                return;
+            }
+
+            const severityMeta = {
+                fail: {
+                    label: 'FAIL',
+                    border: 'border-rose-500/30 hover:border-rose-500/50',
+                    badge: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+                    icon: 'fa-solid fa-circle-xmark text-rose-400'
+                },
+                warning: {
+                    label: 'WARNING',
+                    border: 'border-amber-500/30 hover:border-amber-500/50',
+                    badge: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+                    icon: 'fa-solid fa-triangle-exclamation text-amber-400'
+                },
+                pass: {
+                    label: 'PASS',
+                    border: 'border-emerald-500/25 hover:border-emerald-500/45',
+                    badge: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+                    icon: 'fa-solid fa-circle-check text-emerald-400'
+                }
+            };
+
+            container.innerHTML = filtered.map(r => {
+                const meta = severityMeta[r.severity] || severityMeta.warning;
+                return `
+                    <article class="bg-eng-bg/90 border ${meta.border} rounded-xl p-4 transition-all flex flex-col gap-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono font-bold ${meta.badge}">
+                                    <i class="${meta.icon}"></i> ${meta.label}
+                                </span>
+                                <span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-cyan-300 border border-slate-700">
+                                    ${escapeHtml(r.layer)}
+                                </span>
+                                <span class="font-mono text-xs text-slate-400">${escapeHtml(r.ruleId)}</span>
+                                <h3 class="text-sm font-semibold text-slate-100">${escapeHtml(r.ruleName)}</h3>
+                            </div>
+                        </div>
+                        <div class="text-xs text-slate-300 leading-relaxed pl-1">
+                            <span class="font-semibold text-slate-400">問題描述：</span>${escapeHtml(r.issue)}
+                        </div>
+                        <div class="text-xs text-slate-200 leading-relaxed bg-eng-panel/90 border border-eng-border/80 rounded-lg p-3 flex items-start gap-2">
+                            <i class="fa-solid fa-wrench text-cyan-400 mt-0.5 shrink-0"></i>
+                            <div><span class="font-semibold text-cyan-300">建議修改：</span>${escapeHtml(r.suggestion)}</div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        // --- 9. 規則設定 Modal（雙階段規則管理 + 新增 + 匯入 CSV/JSON） ---
+        function updateRuleCounts() {
+            const currentCount = rulesByStage[currentStage].filter(r => r.enabled).length;
+            const designCount = rulesByStage.design.filter(r => r.enabled).length;
+            const prodCount = rulesByStage.production.filter(r => r.enabled).length;
+            document.getElementById('headerRuleCount').textContent = currentCount;
+            document.getElementById('modalTabDesignCount').textContent = designCount;
+            document.getElementById('modalTabProdCount').textContent = prodCount;
+            document.getElementById('modalRuleCount').textContent = rulesByStage[modalRuleStage].filter(r => r.enabled).length;
+        }
+
+        function openRulesModal() {
+            modalRuleStage = currentStage;
+            const proj = getCurrentProject();
+            document.getElementById('modalRulesProjectName').textContent = `${proj.name} (${proj.rev})`;
+            document.getElementById('addRuleForm').classList.add('hidden');
+            document.getElementById('addRuleForm').classList.remove('flex');
+            switchModalRuleStage(modalRuleStage);
+            const modal = document.getElementById('rulesModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        window.openRulesModal = openRulesModal;
+
+        function closeRulesModal() {
+            const modal = document.getElementById('rulesModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        window.closeRulesModal = closeRulesModal;
+
+        function switchModalRuleStage(stage) {
+            modalRuleStage = stage;
+            const tabD = document.getElementById('modalTabDesign');
+            const tabP = document.getElementById('modalTabProduction');
+            if (stage === 'design') {
+                tabD.className = 'px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-cyan-400 text-cyan-300 bg-eng-panel transition-colors cursor-pointer';
+                tabP.className = 'px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors cursor-pointer';
+            } else {
+                tabD.className = 'px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors cursor-pointer';
+                tabP.className = 'px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-amber-400 text-amber-300 bg-eng-panel transition-colors cursor-pointer';
+            }
+            renderRulesModalList();
+            updateRuleCounts();
+        }
+        window.switchModalRuleStage = switchModalRuleStage;
+
+        function renderRulesModalList() {
+            const list = rulesByStage[modalRuleStage];
+            const container = document.getElementById('rulesListContainer');
+            const isProd = modalRuleStage === 'production';
+
+            container.innerHTML = list.map((r, idx) => `
+                <div class="flex items-start gap-3 p-3 rounded-xl bg-eng-bg border ${r.enabled ? (isProd ? 'border-amber-500/30' : 'border-cyan-500/30') : 'border-eng-border opacity-60'} transition-all">
+                    <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleRule(${idx})"
+                        class="mt-1 w-4 h-4 ${isProd ? 'accent-amber-500' : 'accent-cyan-500'} rounded cursor-pointer shrink-0">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-mono text-[11px] font-semibold ${isProd ? 'text-amber-300' : 'text-cyan-300'}">${escapeHtml(r.id)}</span>
+                            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">${escapeHtml(r.category)}</span>
+                            <span class="text-xs font-semibold text-slate-100">${escapeHtml(r.name)}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">${escapeHtml(r.desc)}</p>
+                    </div>
+                    <button type="button" onclick="deleteRule(${idx})" class="w-6 h-6 rounded hover:bg-rose-500/15 text-slate-500 hover:text-rose-400 flex items-center justify-center cursor-pointer shrink-0" title="刪除此條規則">
+                        <i class="fa-solid fa-trash-can text-[11px]"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function toggleRule(idx) {
+            const rule = rulesByStage[modalRuleStage][idx];
+            if (!rule) return;
+            rule.enabled = !rule.enabled;
+            renderRulesModalList();
+            updateRuleCounts();
+            scheduleProjectSync();
+        }
+        window.toggleRule = toggleRule;
+
+        function deleteRule(idx) {
+            rulesByStage[modalRuleStage].splice(idx, 1);
+            renderRulesModalList();
+            updateRuleCounts();
+            scheduleProjectSync();
+        }
+        window.deleteRule = deleteRule;
+
+        function toggleAddRuleForm() {
+            const form = document.getElementById('addRuleForm');
+            const isHidden = form.classList.contains('hidden');
+            form.classList.toggle('hidden', !isHidden);
+            form.classList.toggle('flex', isHidden);
+            if (isHidden) {
+                const prefix = modalRuleStage === 'production' ? 'DFM' : 'DRC';
+                document.getElementById('newRuleId').value = `${prefix}-${String(rulesByStage[modalRuleStage].length + 1).padStart(2, '0')}`;
+                document.getElementById('newRuleName').focus();
+            }
+        }
+        window.toggleAddRuleForm = toggleAddRuleForm;
+
+        function submitNewRule() {
+            const id = document.getElementById('newRuleId').value.trim() || 'RULE-NEW';
+            const category = document.getElementById('newRuleCat').value.trim() || '自訂規範';
+            const name = document.getElementById('newRuleName').value.trim();
+            const desc = document.getElementById('newRuleDesc').value.trim() || '依專案工程規範檢查。';
+            if (!name) {
+                showToast('請輸入規則名稱', 'warning');
+                return;
+            }
+            rulesByStage[modalRuleStage].unshift({ id, category, name, desc, enabled: true });
+            document.getElementById('newRuleCat').value = '';
+            document.getElementById('newRuleName').value = '';
+            document.getElementById('newRuleDesc').value = '';
+            toggleAddRuleForm();
+            renderRulesModalList();
+            updateRuleCounts();
+            scheduleProjectSync();
+            showToast(`已新增規則「${name}」`, 'success');
+        }
+        window.submitNewRule = submitNewRule;
+
+        function resetDefaultRules() {
+            rulesByStage[modalRuleStage] = cloneData(
+                modalRuleStage === 'production' ? DEFAULT_RULES_PRODUCTION : DEFAULT_RULES_DESIGN
+            );
+            renderRulesModalList();
+            updateRuleCounts();
+            scheduleProjectSync();
+            showToast('已還原目前分頁預設 Check List', 'info');
+        }
+        window.resetDefaultRules = resetDefaultRules;
+
+        function importRulesFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const text = String(e.target.result || '').trim();
+                    let imported = [];
+                    if (file.name.toLowerCase().endsWith('.json')) {
+                        const arr = JSON.parse(text);
+                        if (!Array.isArray(arr)) throw new Error('JSON 必須為陣列');
+                        imported = arr.map((item, i) => ({
+                            id: item.id || `IMP-${i + 1}`,
+                            category: item.category || '匯入規則',
+                            name: item.name || item.title || `規則 ${i + 1}`,
+                            desc: item.desc || item.description || '',
+                            enabled: item.enabled !== false
+                        }));
+                    } else {
+                        const lines = text.split(/\r?\n/).filter(l => l.trim());
+                        lines.forEach((line, i) => {
+                            const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+                            if (i === 0 && (cols[0].includes('編號') || cols[0].toLowerCase() === 'id')) return;
+                            if (cols.length >= 2) {
+                                imported.push({
+                                    id: cols[0] || `CSV-${i + 1}`,
+                                    category: cols[1] || '匯入規則',
+                                    name: cols[2] || cols[1],
+                                    desc: cols[3] || '',
+                                    enabled: true
+                                });
+                            }
+                        });
+                    }
+                    if (imported.length === 0) throw new Error('未解析到有效規則');
+                    rulesByStage[modalRuleStage] = imported;
+                    renderRulesModalList();
+                    updateRuleCounts();
+                    scheduleProjectSync();
+                    showToast(`已成功匯入 ${imported.length} 條 Check List 規則`, 'success');
+                } catch (err) {
+                    showToast(`匯入失敗：${err.message}`, 'warning');
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        }
+        window.importRulesFile = importRulesFile;
+
+        // --- 10. API Key 密碼保險箱（加密存於 Firebase Firestore，不使用 localStorage） ---
+        function hasSavedVault() {
+            return Boolean(encryptedVaultPayload);
+        }
+
+        function updateApiKeyHeaderStatus() {
+            const icon = document.getElementById('apiKeyStatusIcon');
+            const text = document.getElementById('apiKeyStatusText');
+            const btn = document.getElementById('apiKeyStatusBtn');
+            if (!icon || !text || !btn) return;
+
+            if (unlockedApiKey) {
+                icon.className = 'fa-solid fa-lock-open text-emerald-400';
+                text.textContent = 'API 已解鎖';
+                btn.className = 'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition-colors cursor-pointer';
+            } else if (hasSavedVault()) {
+                icon.className = 'fa-solid fa-lock text-amber-400';
+                text.textContent = '輸入密碼解鎖';
+                btn.className = 'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-colors cursor-pointer';
+            } else {
+                icon.className = 'fa-solid fa-key text-slate-400';
+                text.textContent = 'API Key';
+                btn.className = 'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-eng-card hover:bg-slate-700/80 text-slate-200 border border-eng-border transition-colors cursor-pointer';
+            }
+        }
+
+        function xorCipher(str, key) {
+            let out = '';
+            for (let i = 0; i < str.length; i++) {
+                out += String.fromCharCode(str.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+            }
+            return out;
+        }
+
+        function openApiKeyModal() {
+            const modal = document.getElementById('apiKeyModal');
+            const banner = document.getElementById('vaultStatusBanner');
+            const bannerIcon = document.getElementById('vaultStatusBannerIcon');
+            const bannerText = document.getElementById('vaultStatusBannerText');
+            const unlockSec = document.getElementById('vaultUnlockSection');
+            const setupSec = document.getElementById('vaultSetupSection');
+            const unlockedActions = document.getElementById('vaultUnlockedActions');
+
+            document.getElementById('vaultUnlockPwd').value = '';
+            document.getElementById('vaultApiKeyInput').value = '';
+            document.getElementById('vaultSetPwdInput').value = '';
+
+            if (unlockedApiKey) {
+                banner.className = 'rounded-xl p-3 border text-xs flex items-center gap-2.5 bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+                bannerIcon.className = 'fa-solid fa-circle-check text-emerald-400 text-sm';
+                bannerText.textContent = 'API Key 已解鎖並啟用中！關閉此分頁後將自動重新上鎖。';
+                unlockSec.classList.add('hidden'); unlockSec.classList.remove('flex');
+                setupSec.classList.add('hidden'); setupSec.classList.remove('flex');
+                unlockedActions.classList.remove('hidden'); unlockedActions.classList.add('flex');
+            } else if (hasSavedVault()) {
+                banner.className = 'rounded-xl p-3 border text-xs flex items-center gap-2.5 bg-amber-500/10 border-amber-500/30 text-amber-200';
+                bannerIcon.className = 'fa-solid fa-lock text-amber-400 text-sm';
+                bannerText.textContent = '已偵測到加密儲存的 API Key，請輸入你的密碼以解鎖使用。';
+                unlockSec.classList.remove('hidden'); unlockSec.classList.add('flex');
+                setupSec.classList.add('hidden'); setupSec.classList.remove('flex');
+                unlockedActions.classList.add('hidden'); unlockedActions.classList.remove('flex');
+                setTimeout(() => document.getElementById('vaultUnlockPwd').focus(), 50);
+            } else {
+                banner.className = 'rounded-xl p-3 border text-xs flex items-center gap-2.5 bg-eng-bg border-eng-border text-slate-300';
+                bannerIcon.className = 'fa-solid fa-circle-info text-cyan-400 text-sm';
+                bannerText.textContent = '尚未設定 API Key。貼上金鑰並自訂簡短密碼，以後按密碼即可直接動用。';
+                unlockSec.classList.add('hidden'); unlockSec.classList.remove('flex');
+                setupSec.classList.remove('hidden'); setupSec.classList.add('flex');
+                unlockedActions.classList.add('hidden'); unlockedActions.classList.remove('flex');
+                setTimeout(() => document.getElementById('vaultApiKeyInput').focus(), 50);
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        window.openApiKeyModal = openApiKeyModal;
+
+        function closeApiKeyModal() {
+            const modal = document.getElementById('apiKeyModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        window.closeApiKeyModal = closeApiKeyModal;
+
+        function showVaultSetupSection() {
+            document.getElementById('vaultUnlockSection').classList.add('hidden');
+            document.getElementById('vaultUnlockSection').classList.remove('flex');
+            document.getElementById('vaultSetupSection').classList.remove('hidden');
+            document.getElementById('vaultSetupSection').classList.add('flex');
+            document.getElementById('vaultApiKeyInput').focus();
+        }
+        window.showVaultSetupSection = showVaultSetupSection;
+
+        async function saveEncryptedApiKey() {
+            const apiKey = document.getElementById('vaultApiKeyInput').value.trim();
+            const pwd = document.getElementById('vaultSetPwdInput').value;
+            if (!apiKey) {
+                showToast('請先貼上 Gemini API Key', 'warning');
+                return;
+            }
+            if (!pwd || pwd.length < 4) {
+                showToast('請設定至少 4 碼以上的解鎖密碼', 'warning');
+                return;
+            }
+            try {
+                const payloadObj = JSON.stringify({ check: 'PCB_OK', apiKey });
+                const encoded = btoa(unescape(encodeURIComponent(xorCipher(payloadObj, pwd))));
+                encryptedVaultPayload = encoded;
+                unlockedApiKey = apiKey;
+
+                if (db && currentUser) {
+                    const vaultRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'api_vault');
+                    await setDoc(vaultRef, { payload: encoded, updatedAt: Date.now() });
+                }
+
+                updateApiKeyHeaderStatus();
+                closeApiKeyModal();
+                showToast('API Key 已加密儲存並解鎖啟用！', 'success');
+            } catch (e) {
+                showToast('加密儲存失敗，請稍後再試', 'warning');
+            }
+        }
+        window.saveEncryptedApiKey = saveEncryptedApiKey;
+
+        function unlockApiKeyVault() {
+            const pwd = document.getElementById('vaultUnlockPwd').value;
+            if (!pwd) {
+                showToast('請輸入解鎖密碼', 'warning');
+                return;
+            }
+            try {
+                const decodedStr = xorCipher(decodeURIComponent(escape(atob(encryptedVaultPayload))), pwd);
+                const parsed = JSON.parse(decodedStr);
+                if (parsed && parsed.check === 'PCB_OK' && parsed.apiKey) {
+                    unlockedApiKey = parsed.apiKey;
+                    updateApiKeyHeaderStatus();
+                    closeApiKeyModal();
+                    showToast('密碼正確！API Key 已解鎖啟用', 'success');
+                } else {
+                    throw new Error('bad password');
+                }
+            } catch (e) {
+                showToast('密碼錯誤，請重新輸入', 'warning');
+            }
+        }
+        window.unlockApiKeyVault = unlockApiKeyVault;
+
+        function lockApiKeyVault() {
+            unlockedApiKey = null;
+            updateApiKeyHeaderStatus();
+            closeApiKeyModal();
+            showToast('已鎖定 API Key，下次使用請重新輸入密碼', 'info');
+        }
+        window.lockApiKeyVault = lockApiKeyVault;
+
+        async function clearApiKeyVault() {
+            unlockedApiKey = null;
+            encryptedVaultPayload = null;
+            if (db && currentUser) {
+                try {
+                    const vaultRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'api_vault');
+                    await deleteDoc(vaultRef);
+                } catch (e) {}
+            }
+            updateApiKeyHeaderStatus();
+            closeApiKeyModal();
+            showToast('已清除加密儲存的 API Key', 'info');
+        }
+        window.clearApiKeyVault = clearApiKeyVault;
+
+        // --- 11. 匯出、預覽與共用工具函式 ---
+        function copySummary() {
+            const reports = reportsByStage[currentStage];
+            const stageName = currentStage === 'design' ? '設計階段' : '生產階段';
+            const proj = getCurrentProject();
+            const lines = [
+                `【PCB / 機構 / DFM AI 審查摘要 — ${proj.name} (${proj.rev}) / ${stageName}】`,
+                `統計：Fail ${reports.filter(r => r.severity === 'fail').length} 項 / Warning ${reports.filter(r => r.severity === 'warning').length} 項 / Pass ${reports.filter(r => r.severity === 'pass').length} 項`,
+                ''
+            ];
+            reports.filter(r => r.severity !== 'pass').forEach((r, i) => {
+                lines.push(`${i + 1}. [${r.severity.toUpperCase()}][${r.layer}] ${r.ruleId} ${r.ruleName}`);
+                lines.push(`   問題：${r.issue}`);
+                lines.push(`   建議：${r.suggestion}`);
+            });
+            const textarea = document.createElement('textarea');
+            textarea.value = lines.join('\n');
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast(`已複製「${proj.name} - ${stageName}」審查摘要至剪貼簿`, 'success');
+        }
+        window.copySummary = copySummary;
+
+        function exportMarkdown() {
+            const reports = reportsByStage[currentStage];
+            const files = filesByStage[currentStage];
+            const stageName = currentStage === 'design' ? '設計階段' : '生產階段';
+            const proj = getCurrentProject();
+            const safePrefix = `${proj.name}_${proj.rev}`.replace(/[\\/:*?"<>|\s]+/g, '_');
+            const lines = [
+                `# PCB / 機構 / DFM AI 審查報告`,
+                '',
+                `- **專案名稱**：${proj.name} (${proj.rev})`,
+                `- **審查階段**：${stageName}`,
+                `- **掃描項目數**：${files.length}`,
+                `- **統計**：Fail ${reports.filter(r => r.severity === 'fail').length} / Warning ${reports.filter(r => r.severity === 'warning').length} / Pass ${reports.filter(r => r.severity === 'pass').length}`,
+                ''
+            ];
+            reports.forEach(r => {
+                lines.push(`## [${r.severity.toUpperCase()}] ${r.layer} - ${r.ruleId} ${r.ruleName}`);
+                lines.push(`- **問題描述**：${r.issue}`);
+                lines.push(`- **建議修改**：${r.suggestion}`);
+                lines.push('');
+            });
+            downloadFile(`${safePrefix}_${currentStage}_report.md`, lines.join('\n'), 'text/markdown;charset=utf-8;');
+            showToast(`已匯出「${proj.name} - ${stageName}」Markdown 報告`, 'success');
+        }
+        window.exportMarkdown = exportMarkdown;
+
+        function exportCSV() {
+            const reports = reportsByStage[currentStage];
+            const header = ['專案名稱', '版本', '階段', '嚴重度', '類別/層別', '規則編號', '規則名稱', '問題描述', '建議修改'].join(',');
+            const stageName = currentStage === 'design' ? '設計階段' : '生產階段';
+            const proj = getCurrentProject();
+            const safePrefix = `${proj.name}_${proj.rev}`.replace(/[\\/:*?"<>|\s]+/g, '_');
+            const rows = reports.map(r => [
+                proj.name, proj.rev, stageName, r.severity, r.layer, r.ruleId, r.ruleName, r.issue, r.suggestion
+            ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+            downloadFile(`${safePrefix}_${currentStage}_report.csv`, '\uFEFF' + [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+            showToast(`已匯出「${proj.name} - ${stageName}」CSV 報告`, 'success');
+        }
+        window.exportCSV = exportCSV;
+
+        function openPreviewModal(title, url) {
+            document.getElementById('previewModalTitle').textContent = title;
+            document.getElementById('previewModalImg').src = url;
+            const modal = document.getElementById('previewModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        window.openPreviewModal = openPreviewModal;
+
+        function closePreviewModal() {
+            const modal = document.getElementById('previewModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.getElementById('previewModalImg').src = '';
+        }
+        window.closePreviewModal = closePreviewModal;
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+                info: 'bg-slate-900/95 border-cyan-500/40 text-slate-200'
+            };
+            const icons = {
+                success: 'fa-solid fa-circle-check text-emerald-400',
+                warning: 'fa-solid fa-triangle-exclamation text-amber-400',
+                info: 'fa-solid fa-circle-info text-cyan-400'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-medium max-w-sm transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="${icons[type] || icons.info} shrink-0"></i><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function downloadFile(filename, content, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function formatBytes(bytes, decimals = 1) {
+            if (!+bytes) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function setupDropzone() {
+            const dz = document.getElementById('dropzone');
+            if (!dz) return;
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(ev => {
+                dz.addEventListener(ev, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }, false);
+            });
+            ['dragenter', 'dragover'].forEach(ev => {
+                dz.addEventListener(ev, () => dz.classList.add('border-cyan-400', 'bg-cyan-500/10'), false);
+            });
+            ['dragleave', 'drop'].forEach(ev => {
+                dz.addEventListener(ev, () => dz.classList.remove('border-cyan-400', 'bg-cyan-500/10'), false);
+            });
+            dz.addEventListener('drop', (e) => {
+                const dt = e.dataTransfer;
+                if (dt && dt.files) handleFiles(dt.files);
+            }, false);
+        }
+
+        // --- 12. 啟動初始化 ---
+        window.addEventListener('DOMContentLoaded', () => {
+            const btnDesign = document.getElementById('stageBtnDesign');
+            const btnProd = document.getElementById('stageBtnProduction');
+            if (btnDesign) btnDesign.addEventListener('click', () => switchStage('design'));
+            if (btnProd) btnProd.addEventListener('click', () => switchStage('production'));
+
+            const paramEl = document.getElementById('paramNotes');
+            if (paramEl) {
+                paramEl.addEventListener('input', () => {
+                    notesByStage[currentStage] = paramEl.value;
+                    scheduleProjectSync();
+                });
+            }
+
+            setupDropzone();
+            updateApiKeyHeaderStatus();
+            renderProjectSelector();
+            renderCurrentStageUI();
+            initFirebase();
+        });
+    </script>
+</body>
+</html>
