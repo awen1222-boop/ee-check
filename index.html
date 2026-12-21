@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PCB Check Layout AI 檢查工具 (V261221A)</title>
+    <title>PCB Check Layout AI 檢查工具 (V261221B)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome Icons -->
@@ -55,7 +55,7 @@
                     <p class="text-[11px] text-slate-500 font-medium">AI 規則與 DFM 審查平台</p>
                 </div>
             </div>
-            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261221A</span>
+            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261221B</span>
         </div>
 
         <nav class="p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible flex-1">
@@ -80,10 +80,10 @@
             <div class="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/70 border border-slate-200/80">
                 <div class="flex items-center justify-between mb-1">
                     <span class="text-[11px] font-bold text-slate-700">工具版本編碼</span>
-                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261221A</span>
+                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261221B</span>
                 </div>
                 <p class="text-[11px] text-slate-500 leading-relaxed">
-                    支援線路 (Datasheet/上傳 Rule)、Layout (RFPC/PCB 與廠牌分流) 及板廠 Excel DFM 附圖解析。
+                    支援線路 (RFPC 規則+AI / PCB AI)、Layout (RFPC/PCB 與廠牌分流) 及板廠 Excel DFM 附圖解析。
                 </p>
             </div>
         </div>
@@ -172,15 +172,10 @@
                         <button id="stageBtnDesign" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all">
                             📐 設計：Layout
                         </button>
-                        <button id="stageBtnProduction" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all">
-                            🏭 生產階段 (DFM)
-                        </button>
-                    </div>
-
-                    <!-- 板材與廠牌設定（僅在 Layout 與生產階段顯示，線路階段自動隱藏） -->
-                    <div id="boardVendorRulesBar" class="hidden flex-wrap items-center gap-3 text-xs">
+                    <!-- 板材與廠牌設定（全階段保留 RFPC/PCB；廠牌僅於 Layout/生產顯示；啟用規則於 RFPC 線路及 Layout/生產顯示） -->
+                    <div id="boardVendorRulesBar" class="flex flex-wrap items-center gap-3 text-xs">
                         <!-- 板材 RFPC / PCB -->
-                        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                        <div id="boardTypeControlWrap" class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
                             <span class="font-bold text-slate-500">板材規則：</span>
                             <label class="inline-flex items-center gap-1 cursor-pointer font-bold text-slate-700">
                                 <input type="radio" name="boardTypeRadio" value="rfpc" onchange="changeBoardType('rfpc')" class="accent-blue-600"> RFPC
@@ -190,8 +185,8 @@
                             </label>
                         </div>
 
-                        <!-- Sensor 廠牌 -->
-                        <div class="flex items-center gap-2 bg-purple-50 border border-purple-200 rounded-xl px-3 py-1.5">
+                        <!-- Sensor 廠牌（僅 Layout 與生產階段顯示） -->
+                        <div id="vendorControlWrap" class="flex items-center gap-2 bg-purple-50 border border-purple-200 rounded-xl px-3 py-1.5">
                             <span class="font-bold text-purple-700"><i class="fa-solid fa-fingerprint mr-1"></i>廠牌：</span>
                             <select id="vendorSelect" onchange="changeProjectVendor(this.value)" class="bg-transparent font-bold text-purple-900 focus:outline-none">
                                 <option value="Goodix">Goodix</option>
@@ -201,11 +196,16 @@
                             </select>
                         </div>
 
-                        <!-- 啟用規則數指示 -->
-                        <button onclick="openRuleModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors">
+                        <!-- 啟用規則數指示（RFPC 線路 + Layout + 生產階段顯示） -->
+                        <button id="activeRulesBtn" onclick="openRuleModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors">
                             <i class="fa-solid fa-list-check text-blue-600"></i>
                             <span id="activeRulesCountText">啟用規則：0 條</span>
                         </button>
+
+                        <!-- PCB 線路專屬 AI 審查標籤 -->
+                        <span id="pcbSchematicAiBadge" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+                            <i class="fa-solid fa-robot"></i> PCB 線路：Gemini AI 專業審查
+                        </span>
                     </div>
                 </div>
             </section>
@@ -426,6 +426,7 @@
                         </div>
                         <!-- 階段切換 -->
                         <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                            <button id="ruleStageBtnSchematic" onclick="switchRuleModalStage('schematic')" class="px-3 py-1 rounded-lg text-xs font-bold">⚡ 線路規則</button>
                             <button id="ruleStageBtnDesign" onclick="switchRuleModalStage('design')" class="px-3 py-1 rounded-lg text-xs font-bold">📐 Layout 規則</button>
                             <button id="ruleStageBtnProduction" onclick="switchRuleModalStage('production')" class="px-3 py-1 rounded-lg text-xs font-bold">🏭 生產規則</button>
                         </div>
@@ -646,7 +647,7 @@
             appId: "1:682196076078:web:ec9dcae7e70e44a9ae01bf"
         };
 
-        const APP_VERSION = "V261221A";
+        const APP_VERSION = "V261221B";
         const GEMINI_MODEL = "gemini-3-flash-preview";
 
         // =====================================================================
@@ -776,10 +777,12 @@
         function createDefaultGlobalRules() {
             return {
                 rfpc: {
+                    schematic: [],
                     design: JSON.parse(JSON.stringify(DEFAULT_RFPC_LAYOUT_RULES)),
                     production: JSON.parse(JSON.stringify(DEFAULT_RFPC_PRODUCTION_RULES))
                 },
                 pcb: {
+                    schematic: [],
                     design: JSON.parse(JSON.stringify(DEFAULT_PCB_LAYOUT_RULES)),
                     production: JSON.parse(JSON.stringify(DEFAULT_PCB_PRODUCTION_RULES))
                 }
@@ -867,14 +870,14 @@
                     proj = projects[0];
                 }
                 currentProjectId = proj.id;
-            }
-            return ensureProjectStructure(proj);
-        }
-
-        // 取得本專案在 Layout / 生產階段適用的規則（Miyabi 基礎必查 + 該專案指定廠牌）
+        // 取得本專案適用的規則（RFPC 線路：全部已啟用之 RFPC 線路規則；PCB 線路：純 AI 審查；Layout/生產：Miyabi 基礎 + 指定廠牌）
         function getApplicableRules(proj, stage) {
-            if (stage === 'schematic') return [];
             const board = proj.boardType || 'rfpc';
+            if (stage === 'schematic') {
+                if (board !== 'rfpc') return [];
+                const schList = (globalRules.rfpc && globalRules.rfpc.schematic) ? globalRules.rfpc.schematic : [];
+                return schList.filter(r => r.enabled);
+            }
             const vendor = proj.vendor || 'Goodix';
             const list = (globalRules[board] && globalRules[board][stage]) ? globalRules[board][stage] : [];
             return list.filter(r => r.enabled && (r.ruleFrom === 'Miyabi' || r.ruleFrom === vendor));
@@ -943,14 +946,17 @@
         async function loadCloudSettings() {
             if (!db || !currentUser) return;
             try {
+                // 維持固定文件路徑，確保每次工具改版皆完整保留所有既有規則
                 const rulesRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'global_rules_v261218d');
                 const rulesSnap = await getDoc(rulesRef);
                 if (rulesSnap.exists() && rulesSnap.data().rules) {
                     const cloudR = rulesSnap.data().rules;
-                    if (cloudR.rfpc?.design) globalRules.rfpc.design = cloudR.rfpc.design;
-                    if (cloudR.rfpc?.production) globalRules.rfpc.production = cloudR.rfpc.production;
-                    if (cloudR.pcb?.design) globalRules.pcb.design = cloudR.pcb.design;
-                    if (cloudR.pcb?.production) globalRules.pcb.production = cloudR.pcb.production;
+                    if (Array.isArray(cloudR.rfpc?.schematic)) globalRules.rfpc.schematic = cloudR.rfpc.schematic;
+                    if (Array.isArray(cloudR.rfpc?.design)) globalRules.rfpc.design = cloudR.rfpc.design;
+                    if (Array.isArray(cloudR.rfpc?.production)) globalRules.rfpc.production = cloudR.rfpc.production;
+                    if (Array.isArray(cloudR.pcb?.schematic)) globalRules.pcb.schematic = cloudR.pcb.schematic;
+                    if (Array.isArray(cloudR.pcb?.design)) globalRules.pcb.design = cloudR.pcb.design;
+                    if (Array.isArray(cloudR.pcb?.production)) globalRules.pcb.production = cloudR.pcb.production;
                     renderCurrentStageUI();
                 } else {
                     await saveGlobalRulesToCloud();
@@ -1217,33 +1223,25 @@
                 r.checked = (r.value === (proj.boardType || 'rfpc'));
             });
             const vSel = document.getElementById('vendorSelect');
-            if (vSel) vSel.value = proj.vendor || 'Goodix';
+            // 依階段與板材控制「板材規則 / 廠牌 / 啟用規則 / PCB AI 標籤」顯示與隱藏
+            const vendorWrap = document.getElementById('vendorControlWrap');
+            const activeRulesBtn = document.getElementById('activeRulesBtn');
+            const pcbSchBadge = document.getElementById('pcbSchematicAiBadge');
+            const isRfpc = (proj.boardType || 'rfpc') === 'rfpc';
 
-            // 階段按鈕樣式
-            const stageBtns = {
-                schematic: document.getElementById('stageBtnSchematic'),
-                design: document.getElementById('stageBtnDesign'),
-                production: document.getElementById('stageBtnProduction')
-            };
-            Object.entries(stageBtns).forEach(([key, btn]) => {
-                if (!btn) return;
-                if (key === currentStage) {
-                    btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all bg-white text-blue-700 shadow-xs border border-blue-200';
+            if (currentStage === 'schematic') {
+                if (vendorWrap) { vendorWrap.classList.add('hidden'); vendorWrap.classList.remove('flex'); }
+                if (isRfpc) {
+                    if (activeRulesBtn) { activeRulesBtn.classList.remove('hidden'); activeRulesBtn.classList.add('inline-flex'); }
+                    if (pcbSchBadge) { pcbSchBadge.classList.add('hidden'); pcbSchBadge.classList.remove('inline-flex'); }
                 } else {
-                    btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900';
+                    if (activeRulesBtn) { activeRulesBtn.classList.add('hidden'); activeRulesBtn.classList.remove('inline-flex'); }
+                    if (pcbSchBadge) { pcbSchBadge.classList.remove('hidden'); pcbSchBadge.classList.add('inline-flex'); }
                 }
-            });
-
-            // 依階段控制「板材規則 / 廠牌 / 啟用規則」顯示與隱藏（線路階段隱藏，Layout 與生產保留）
-            const bvrBar = document.getElementById('boardVendorRulesBar');
-            if (bvrBar) {
-                if (currentStage === 'schematic') {
-                    bvrBar.classList.add('hidden');
-                    bvrBar.classList.remove('flex');
-                } else {
-                    bvrBar.classList.remove('hidden');
-                    bvrBar.classList.add('flex');
-                }
+            } else {
+                if (vendorWrap) { vendorWrap.classList.remove('hidden'); vendorWrap.classList.add('flex'); }
+                if (activeRulesBtn) { activeRulesBtn.classList.remove('hidden'); activeRulesBtn.classList.add('inline-flex'); }
+                if (pcbSchBadge) { pcbSchBadge.classList.add('hidden'); pcbSchBadge.classList.remove('inline-flex'); }
             }
 
             // 更新階段文字與標籤
@@ -1251,7 +1249,11 @@
             const applicableRules = getApplicableRules(proj, currentStage);
             const activeRulesText = document.getElementById('activeRulesCountText');
             if (activeRulesText) {
-                activeRulesText.textContent = `啟用規則：${applicableRules.length} 條 (Miyabi + ${proj.vendor})`;
+                if (currentStage === 'schematic') {
+                    activeRulesText.textContent = `RFPC 線路規則：${applicableRules.length} 條 (+ AI 基礎)`;
+                } else {
+                    activeRulesText.textContent = `啟用規則：${applicableRules.length} 條 (Miyabi + ${proj.vendor})`;
+                }
             }
 
             const stageBadge = document.getElementById('stageBadgeLabel');
@@ -1264,12 +1266,16 @@
 
             if (currentStage === 'schematic') {
                 stageBadge.textContent = `${boardText} · 設計線路`;
-                dzTitle.textContent = '丟入資料：線路圖 PDF / 原理圖截圖';
-                dzSub.textContent = '支援多頁 PDF、PNG、JPG（AI 將依附圖表格格式審查並補充未完善建議）';
-                analyzeBtnText.textContent = '開始檢查（線路）';
+                dzTitle.textContent = '丟入資料：線路圖 PDF / IC Datasheet / 原理圖截圖';
+                dzSub.textContent = isRfpc
+                    ? 'RFPC 模式：同時檢查您新增的 RFPC 線路啟用規則 ＋ Gemini AI 基本線路審查'
+                    : 'PCB 模式：由 Gemini 資深硬體 (EE) AI 專業審查線路圖與 Datasheet';
+                analyzeBtnText.textContent = `開始檢查（${boardText} 線路）`;
                 crossBanner.classList.add('hidden');
-                reportTitle.textContent = '線路 (Schematic) AI 審查表';
-                reportSub.textContent = '由 Gemini 資深硬體 (EE) 專業技能全面審查線路圖，並自動比對專案專屬規格與額外風險';
+                reportTitle.textContent = `${boardText} 線路 (Schematic) AI 審查表`;
+                reportSub.textContent = isRfpc
+                    ? `核對範圍：RFPC 自訂啟用規則 (${applicableRules.length} 條) ＋ Gemini AI 基本線路審查，並補充額外風險`
+                    : '由 Gemini 資深硬體 (EE) 專業技能全面審查 PCB 線路圖，並自動比對專案專屬規格與額外風險';
             } else if (currentStage === 'design') {
                 stageBadge.textContent = `${boardText} · 設計 Layout`;
                 dzTitle.textContent = '丟入資料：PADS Gerber PDF / 各層截圖';
@@ -1921,9 +1927,14 @@
 
                 let promptText = '';
                 if (currentStage === 'schematic') {
-                    promptText = `你是資深硬體電路設計 (EE) 審查專家。請完全運用你的專業硬體工程知識與審查技能，針對專案「${proj.name} (${proj.rev})」所上傳的線路圖 PDF / 原理圖截圖（以及若同時上傳的 Datasheet、BOM 或規格文件）進行全面、嚴謹的硬體線路審查。
+                    const isRfpc = (proj.boardType || 'rfpc') === 'rfpc';
+                    const rfpcRulesSection = (isRfpc && applicableRules.length > 0)
+                        ? `\n【RFPC 啟用線路規則（必須逐條核對）】\n${applicableRules.map((r, i) => `${i + 1}. [${r.id}] (來源:${r.ruleFrom || 'RFPC規則'} / 分類:${r.category || '線路'}) ${r.name}${r.desc ? ' — ' + r.desc : ''}`).join('\n')}\n`
+                        : '';
 
-【Gemini 資深硬體 (EE) 核心審查面向】
+                    promptText = `你是資深硬體電路設計 (EE) 審查專家。請針對專案「${proj.name} (${proj.rev})」、板材類型「${isRfpc ? 'RFPC (軟硬結合板)' : 'PCB (硬板)'}」所上傳的線路圖 PDF / 原理圖截圖（以及若同時上傳的 Datasheet、BOM 或規格文件）進行全面、嚴謹的硬體線路審查。
+${rfpcRulesSection}
+【Gemini 資深硬體 (EE) 基本線路審查面向（必查）】
 1. 電源設計與保護：確認各電源軌 (VDD/AVDD/VDDIO/VBUS) 電壓準位、LDO/濾波拓撲、去耦電容容值與耐壓、TVS/ESD/PTC Fuse 保護配置、防倒灌與上電時序。
 2. 介面與訊號完整性：檢查 USB (D+/D- 匹配電阻、ESD 防護、測試點位置)、SPI/I2C/UART (上拉/下拉、阻尼電阻、準位匹配)、連接器 Pinout 與防呆方向。
 3. 控制邏輯與 GPIO 狀態：檢查 Reset 電路 (上拉/反向 MOS/防漏電)、Interrupt / Wakeup / LID / 電源控制腳位的預設準位，避免浮空 (Floating) 或高低準位衝突。
@@ -1935,12 +1946,12 @@
 ${customSpecsText}
 
 【輸出要求】
-請回傳純 JSON 物件（不要任何 Markdown 標記），逐項列出你審查後的關鍵檢查項目與判定結果：
+請回傳純 JSON 物件（不要任何 Markdown 標記），${isRfpc && applicableRules.length > 0 ? '請優先逐條核對上述【RFPC 啟用線路規則】並一併列出【Gemini AI 基本線路審查】與【本專案額外必查規格】之判定結果' : '逐項列出你審查後的關鍵檢查項目與判定結果'}：
 {
   "items": [
     {
-      "ruleId": "EE-01 或 SPEC-01",
-      "ruleFrom": "Gemini EE 或 Datasheet 或 專案規格",
+      "ruleId": "規則編號 或 EE-01 或 SPEC-01",
+      "ruleFrom": "${isRfpc ? 'RFPC規則/Miyabi 或 Gemini EE 或 Datasheet 或 專案規格' : 'Gemini EE 或 Datasheet 或 專案規格'}",
       "layer": "審查分類 (如 電源設計 / 介面設計 / 控制邏輯 / 元件選型 / ERC與測試點)",
       "ruleName": "檢查項目名稱",
       "compliance": "Y 或 N 或 NA",
@@ -2108,12 +2119,16 @@ ${customSpecsText}
         window.startAnalysis = startAnalysis;
 
         // =====================================================================
-        // 8. 全域規則設定彈窗管理（Layout 與生產階段）
+        // 8. 全域規則設定彈窗管理（RFPC 線路 + Layout + 生產階段）
         // =====================================================================
         function openRuleModal() {
             const proj = getCurrentProject();
             ruleModalBoard = proj.boardType || 'rfpc';
-            ruleModalStage = currentStage === 'production' ? 'production' : 'design';
+            if (currentStage === 'schematic') {
+                ruleModalStage = ruleModalBoard === 'rfpc' ? 'schematic' : 'design';
+            } else {
+                ruleModalStage = currentStage === 'production' ? 'production' : 'design';
+            }
             ruleModalVendorFilter = 'ALL';
             renderRuleModal();
             const modal = document.getElementById('ruleModal');
@@ -2132,6 +2147,9 @@ ${customSpecsText}
 
         function switchRuleModalBoard(b) {
             ruleModalBoard = b;
+            if (b === 'pcb' && ruleModalStage === 'schematic') {
+                ruleModalStage = 'design';
+            }
             renderRuleModal();
         }
         window.switchRuleModalBoard = switchRuleModalBoard;
@@ -2145,22 +2163,22 @@ ${customSpecsText}
         function setRuleVendorFilter(v) {
             ruleModalVendorFilter = v;
             renderRuleModal();
-        }
-        window.setRuleVendorFilter = setRuleVendorFilter;
+            const schBtn = document.getElementById('ruleStageBtnSchematic');
+            if (schBtn) {
+                if (ruleModalBoard === 'rfpc') {
+                    schBtn.classList.remove('hidden');
+                } else {
+                    schBtn.classList.add('hidden');
+                }
+            }
 
-        function renderRuleModal() {
-            ['rfpc', 'pcb'].forEach(b => {
-                const btn = document.getElementById(b === 'rfpc' ? 'ruleBoardBtnRfpc' : 'ruleBoardBtnPcb');
-                btn.className = b === ruleModalBoard
-                    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-xs'
-                    : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
-            });
-
-            const stageMap = { design: 'ruleStageBtnDesign', production: 'ruleStageBtnProduction' };
+            const stageMap = { schematic: 'ruleStageBtnSchematic', design: 'ruleStageBtnDesign', production: 'ruleStageBtnProduction' };
             Object.entries(stageMap).forEach(([k, id]) => {
                 const btn = document.getElementById(id);
+                if (!btn) return;
+                if (k === 'schematic' && ruleModalBoard !== 'rfpc') return;
                 const cnt = (globalRules[ruleModalBoard]?.[k] || []).length;
-                const label = k === 'design' ? `📐 Layout 規則 (${cnt})` : `🏭 生產規則 (${cnt})`;
+                const label = k === 'schematic' ? `⚡ 線路規則 (${cnt})` : (k === 'design' ? `📐 Layout 規則 (${cnt})` : `🏭 生產規則 (${cnt})`);
                 btn.textContent = label;
                 btn.className = k === ruleModalStage
                     ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-xs border border-blue-200'
@@ -2182,7 +2200,7 @@ ${customSpecsText}
             const listEl = document.getElementById('ruleModalList');
 
             if (filtered.length === 0) {
-                listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">此篩選條件下尚無規則</div>`;
+                listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">${ruleModalStage === 'schematic' ? '目前尚無自訂 RFPC 線路規則（可於上方直接新增或匯入 CSV，審查時會自動結合 AI 基本線路規則）' : '此篩選條件下尚無規則'}</div>`;
                 return;
             }
 
