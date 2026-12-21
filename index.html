@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PCB Check Layout AI 檢查工具 (V261218D)</title>
+    <title>PCB Check Layout AI 檢查工具 (V261221A)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome Icons -->
@@ -55,7 +55,7 @@
                     <p class="text-[11px] text-slate-500 font-medium">AI 規則與 DFM 審查平台</p>
                 </div>
             </div>
-            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261218D</span>
+            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261221A</span>
         </div>
 
         <nav class="p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible flex-1">
@@ -80,10 +80,10 @@
             <div class="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/70 border border-slate-200/80">
                 <div class="flex items-center justify-between mb-1">
                     <span class="text-[11px] font-bold text-slate-700">工具版本編碼</span>
-                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261218D</span>
+                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261221A</span>
                 </div>
                 <p class="text-[11px] text-slate-500 leading-relaxed">
-                    支援 RFPC/PCB 分流、廠牌規則自動篩選、線路表格審查與板廠 Excel DFM 附圖解析。
+                    支援線路 (Datasheet/上傳 Rule)、Layout (RFPC/PCB 與廠牌分流) 及板廠 Excel DFM 附圖解析。
                 </p>
             </div>
         </div>
@@ -162,7 +162,7 @@
                     </button>
                 </div>
 
-                <!-- 第二列：階段切換 + 板材類型 (RFPC/PCB) + Sensor 廠牌 -->
+                <!-- 第二列：階段切換 + (Layout/生產專屬) 板材類型、廠牌、啟用規則 -->
                 <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <!-- 三階段切換 Tabs -->
                     <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/80 gap-1">
@@ -177,8 +177,8 @@
                         </button>
                     </div>
 
-                    <!-- 板材與廠牌設定 -->
-                    <div class="flex flex-wrap items-center gap-3 text-xs">
+                    <!-- 板材與廠牌設定（僅在 Layout 與生產階段顯示，線路階段自動隱藏） -->
+                    <div id="boardVendorRulesBar" class="hidden flex-wrap items-center gap-3 text-xs">
                         <!-- 板材 RFPC / PCB -->
                         <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
                             <span class="font-bold text-slate-500">板材規則：</span>
@@ -281,7 +281,7 @@
                                 <i class="fa-solid fa-eye text-blue-600"></i> 圖檔上傳與資料預覽
                             </h2>
                             <div class="flex items-center gap-2">
-                                <span id="stageBadgeLabel" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">RFPC · 線路階段</span>
+                                <span id="stageBadgeLabel" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">設計線路</span>
                                 <button onclick="clearCurrentStageFiles()" class="text-slate-400 hover:text-rose-500 text-xs transition-colors" title="清除本階段檔案">
                                     <i class="fa-solid fa-trash-can"></i>
                                 </button>
@@ -294,8 +294,8 @@
                             <div class="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3 text-xl">
                                 <i class="fa-solid fa-cloud-arrow-up"></i>
                             </div>
-                            <p id="dropzoneTitle" class="text-sm font-bold text-slate-800">拖曳或點擊上傳線路圖 PDF / 截圖</p>
-                            <p id="dropzoneSubtitle" class="text-xs text-slate-500 mt-1">支援 PDF、PNG、JPG（可一次多選拖曳）</p>
+                            <p id="dropzoneTitle" class="text-sm font-bold text-slate-800">丟入資料：線路圖 PDF / IC Datasheet / 檢查規則 (Rule)</p>
+                            <p id="dropzoneSubtitle" class="text-xs text-slate-500 mt-1">支援 PDF、PNG、JPG、Excel (.xlsx/.csv)；若有上傳 Rule 將優先依上傳規則檢查</p>
                         </div>
 
                         <!-- 生產階段關聯提示 -->
@@ -310,8 +310,8 @@
                         <!-- 已載入檔案清單 -->
                         <div class="space-y-2">
                             <div class="flex items-center justify-between text-xs">
-                                <span class="font-bold text-slate-700">已載入圖檔 (<span id="fileCount">0</span>)</span>
-                                <span class="text-[11px] text-slate-400">可點擊圖示預覽</span>
+                                <span class="font-bold text-slate-700">已載入資料 (<span id="fileCount">0</span>)</span>
+                                <span class="text-[11px] text-slate-400">可切換類型或點擊圖示預覽</span>
                             </div>
                             <div id="fileListContainer" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
                         </div>
@@ -348,9 +348,9 @@
                         <div>
                             <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                                 <i class="fa-solid fa-clipboard-check text-blue-600"></i>
-                                <span id="reportPanelTitle">AI 審查報告與建議對策</span>
+                                <span id="reportPanelTitle">線路 (Schematic) AI 審查表</span>
                             </h2>
-                            <p id="reportPanelSubtitle" class="text-xs text-slate-500 mt-0.5">系統會依專案廠牌自動核對 Miyabi 基礎規則與原廠專屬規範</p>
+                            <p id="reportPanelSubtitle" class="text-xs text-slate-500 mt-0.5">比對上傳之線路圖、IC Datasheet 與上傳規則（若有），並額外列出未完善風險</p>
                         </div>
 
                         <!-- 匯出工具列 -->
@@ -379,7 +379,7 @@
                     <!-- 分析載入中狀態 -->
                     <div id="analysisLoadingBox" class="hidden py-14 text-center space-y-3">
                         <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto"></div>
-                        <p id="loadingStatusText" class="text-sm font-bold text-slate-800">Gemini AI 正在深度檢視圖面與比對 Check List...</p>
+                        <p id="loadingStatusText" class="text-sm font-bold text-slate-800">Gemini AI 正在深度檢視圖面與比對規範...</p>
                         <p class="text-xs text-slate-500">依據圖檔頁數與規則數量，通常約需 10 ~ 25 秒</p>
                     </div>
 
@@ -391,7 +391,7 @@
                         <div class="flex items-center justify-between">
                             <h3 class="text-sm font-bold text-amber-800 flex items-center gap-2">
                                 <i class="fa-solid fa-robot text-amber-600"></i>
-                                🤖 AI 額外發現與未完善項目建議（Check List 之外的風險提醒）
+                                🤖 AI 額外發現與未完善項目建議（規則之外的潛在風險提醒）
                             </h3>
                             <span id="aiExtraCountBadge" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">0 項</span>
                         </div>
@@ -408,7 +408,7 @@
             <div class="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">全域規則設定 / 匯入 Check List</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">規則依板材（RFPC / PCB）全域共用，檢查時自動套用「Miyabi 基礎規則 + 該專案指定廠牌規則」</p>
+                    <p class="text-xs text-slate-500 mt-0.5">規則依板材（RFPC / PCB）全域共用，Layout 與生產檢查時自動套用「Miyabi 基礎規則 + 該專案指定廠牌規則」</p>
                 </div>
                 <button onclick="closeRuleModal()" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 flex items-center justify-center">
                     <i class="fa-solid fa-xmark"></i>
@@ -426,7 +426,6 @@
                         </div>
                         <!-- 階段切換 -->
                         <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-                            <button id="ruleStageBtnSchematic" onclick="switchRuleModalStage('schematic')" class="px-3 py-1 rounded-lg text-xs font-bold">⚡ 線路規則</button>
                             <button id="ruleStageBtnDesign" onclick="switchRuleModalStage('design')" class="px-3 py-1 rounded-lg text-xs font-bold">📐 Layout 規則</button>
                             <button id="ruleStageBtnProduction" onclick="switchRuleModalStage('production')" class="px-3 py-1 rounded-lg text-xs font-bold">🏭 生產規則</button>
                         </div>
@@ -454,7 +453,7 @@
 
                 <!-- 新增自訂規則列 -->
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-100">
-                    <input id="newRuleId" type="text" placeholder="編號 (如 SCH-NEW)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+                    <input id="newRuleId" type="text" placeholder="編號 (如 LYT-NEW)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
                     <select id="newRuleFrom" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
                         <option value="Miyabi">Miyabi (全專案基礎)</option>
                         <option value="Goodix">Goodix</option>
@@ -462,7 +461,7 @@
                         <option value="Elan">Elan</option>
                         <option value="EGIS">EGIS</option>
                     </select>
-                    <input id="newRuleCat" type="text" placeholder="分類 (如 功能設計)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+                    <input id="newRuleCat" type="text" placeholder="分類 (如 佈線設計)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
                     <input id="newRuleName" type="text" placeholder="規則名稱 / 說明（必填）" class="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
                     <button onclick="addCustomRule()" class="sm:col-span-2 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
                         <i class="fa-solid fa-plus mr-1"></i>加入規則
@@ -516,7 +515,7 @@
                 </div>
                 <p class="text-[11px] text-slate-500 bg-blue-50 p-2.5 rounded-xl border border-blue-100">
                     <i class="fa-solid fa-circle-info text-blue-500 mr-1"></i>
-                    檢查時只會核對 <strong>Miyabi 基礎規範 + 所選廠牌規則</strong>，不會混雜其他廠牌條目。
+                    Layout 檢查時只會核對 <strong>Miyabi 基礎規範 + 所選廠牌規則</strong>；線路檢查則依上傳之 Datasheet 與規則檔進行審查。
                 </p>
             </div>
             <div class="p-4 border-t border-slate-100 flex justify-end gap-2 bg-slate-50">
@@ -570,6 +569,10 @@
 
                 <!-- 設定區塊 -->
                 <div id="vaultSetupSection" class="hidden flex-col gap-3">
+                    <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed">
+                        <i class="fa-solid fa-circle-info mr-1"></i>
+                        請至 <a href="https://aistudio.google.com/apikey" target="_blank" class="underline font-bold text-blue-700">Google AI Studio</a> 複製 <strong>Gemini API Key</strong>（請勿誤貼 Firebase 的 apiKey）。
+                    </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key (Google AI Studio)</label>
                         <input id="vaultApiKeyInput" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500">
@@ -611,7 +614,7 @@
         </div>
     </div>
 
-    <!-- ==================== 彈窗 6：檔案 / Excel DFM 預覽 Modal ==================== -->
+    <!-- ==================== 彈窗 6：檔案 / Excel 預覽 Modal ==================== -->
     <div id="previewModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden animate-fade-in">
             <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -625,7 +628,7 @@
     <!-- Toast 通知容器 -->
     <div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
 
-    <!-- ==================== 主程式邏輯 (Firebase + Gemini AI + Excel DFM) ==================== -->
+    <!-- ==================== 主程式邏輯 (Firebase + Gemini AI + Excel 解析) ==================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -643,56 +646,12 @@
             appId: "1:682196076078:web:ec9dcae7e70e44a9ae01bf"
         };
 
-        const APP_VERSION = "V261218D";
+        const APP_VERSION = "V261221A";
         const GEMINI_MODEL = "gemini-3-flash-preview";
 
         // =====================================================================
-        // 1. 完整內建規則庫（來自你提供的 10 張 Check List 附圖 + PCB 硬板預設）
+        // 1. 完整內建規則庫（供 Layout 與生產階段使用；RFPC 與 PCB 分流）
         // =====================================================================
-        const DEFAULT_RFPC_SCHEMATIC_RULES = [
-            // Miyabi 基礎規則 (1~24)
-            { id: 'SCH-01', ruleFrom: 'Miyabi', category: 'SENSOR 廠文件', name: '確認 Sensor IC、MCU、等完整型號、料號 (MPN) 與第二供應商 (2nd Source) 資訊', desc: '核對線路圖與 BOM 中所有主動元件料號與 2nd Source 資訊完整性。', enabled: true },
-            { id: 'SCH-02', ruleFrom: 'Miyabi', category: 'SENSOR 廠文件', name: '原理圖, BOM 提供', desc: '確認原廠標準參考原理圖與 BOM 清單是否已提供並對應。', enabled: true },
-            { id: 'SCH-03', ruleFrom: 'Miyabi', category: 'SENSOR 廠文件', name: 'IC Datasheet 提供', desc: '確認已取得 Sensor IC / MCU 完整 Datasheet。', enabled: true },
-            { id: 'SCH-04', ruleFrom: 'Miyabi', category: 'SENSOR 廠文件', name: 'POD/SOD 圖紙提供', desc: '確認封裝外型圖 (POD/SOD) 已提供並核對腳位。', enabled: true },
-            { id: 'SCH-05', ruleFrom: 'Miyabi', category: '功能設計', name: '確認連接器型號、Pin 數、防呆方向，並與系統端主機板逐一核對 Pin Out 順序', desc: '確保 FPC 連接器/金手指 Pinout 與主機板端 100% 對應不反接。', enabled: true },
-            { id: 'SCH-06', ruleFrom: 'Miyabi', category: '功能設計', name: '確認被動元件電阻功率值是否符合 Sensor 原廠要求', desc: '核對各限流/上拉/濾波電阻封裝與額定功率。', enabled: true },
-            { id: 'SCH-07', ruleFrom: 'Miyabi', category: '功能設計', name: '確認被動元件電容耐壓值是否符合 Sensor 原廠要求', desc: '核對濾波/去耦電容耐壓值與容值規格。', enabled: true },
-            { id: 'SCH-08', ruleFrom: 'Miyabi', category: '功能設計', name: '確認背光 LED 型號、順向電壓與限流電阻阻值，確認電流不超過 IC/LED 額定值', desc: '核對 LED 驅動迴路電流與保護電阻。', enabled: true },
-            { id: 'SCH-09', ruleFrom: 'Miyabi', category: '功能設計', name: 'USB D+/D- 串聯電阻、PTC FUSE 與 ESD 保護元件選型需符合 Sensor 原廠要求', desc: '檢查 USB 介面防護元件與阻值規格。', enabled: true },
-            { id: 'SCH-10', ruleFrom: 'Miyabi', category: '功能設計', name: 'USB D+/D- 如有串接匹配電阻，對應測試點須置於電阻前', desc: '確保產測夾具探針位置正確不影響訊號。', enabled: true },
-            { id: 'SCH-11', ruleFrom: 'Miyabi', category: '功能設計', name: '若有使用 PTC FUSE 前後端都須加上測試點', desc: '便於量產測試與異常阻值排查。', enabled: true },
-            { id: 'SCH-12', ruleFrom: 'Miyabi', category: '功能設計', name: '(SPI介面) 確認 SPI 時脈頻率、串聯阻尼電阻(Damping Resistor)及上拉電阻阻值與電壓準位符合 Sensor 原廠要求', desc: '檢查 SPI 訊號準位與阻尼/上拉設定。', enabled: true },
-            { id: 'SCH-13', ruleFrom: 'Miyabi', category: '功能設計', name: '確認 GPIO 預設準位 (Pull-up/Pull-down) 符合 Sensor 原廠要求', desc: '避免上電或 DeepSleep 時浮空漏電或邏輯衝突。', enabled: true },
-            { id: 'SCH-14', ruleFrom: 'Miyabi', category: '功能設計', name: '確認 AVDD 電壓準位與最大電流消耗，確保 LDO 輸出漣波(Ripple)符合 Sensor 原廠要求', desc: '確認供電能力與 Ripple 規格符合原廠要求。', enabled: true },
-            { id: 'SCH-15', ruleFrom: 'Miyabi', category: '功能設計', name: '確認測試點有符合 Sensor 廠與工廠端測試需求', desc: '核對產測必須預留之 Test Points。', enabled: true },
-            { id: 'SCH-16', ruleFrom: 'Miyabi', category: '功能設計', name: '完成線路圖 ERC / DRC 檢查，確認無浮接 (Floating)，網路名稱錯誤或電源短路', desc: '檢查 Net 名稱拼字、未接腳標示 (NC) 與電源網路。', enabled: true },
-            { id: 'SCH-17', ruleFrom: 'Miyabi', category: '功能設計', name: '完成 Netlist 輸出，並確認線路圖符號與 PCB Footprint 腳位定義 100% 一致', desc: '避免 Symbol Pin 與 Footprint Pad 編號錯位。', enabled: true },
-            { id: 'SCH-18', ruleFrom: 'Miyabi', category: '功能設計', name: '正式線路圖需提交給 Sensor Vendor 進行 Schematic Review 並取得書面確認', desc: '確認已留存原廠 Review 紀錄。', enabled: true },
-            { id: 'SCH-19', ruleFrom: 'Miyabi', category: '機構圖紙', name: 'Sensor Pixel Area 長短邊方向需與 Cover Glass (CG) 及機構定義完全一致 (避免成像旋轉 90°)，若為方形則不拘', desc: '核對感測區方向與機構圖定義。', enabled: true },
-            { id: 'SCH-20', ruleFrom: 'Miyabi', category: '機構圖紙', name: '是否提供主動與被動元件 (特別是電容、電感、連接器、PTC FUSE、TVS) 零件 Datasheet 給 ME 確認尺寸高度', desc: '確認限高區與元件高度無干涉。', enabled: true },
-            { id: 'SCH-21', ruleFrom: 'Miyabi', category: '機構圖紙', name: '零件區與 PPID 是否避開同一面', desc: '避免 SMT 錫厚與標籤干涉。', enabled: true },
-            { id: 'SCH-22', ruleFrom: 'Miyabi', category: '機構圖紙', name: '外型尺寸與疊構厚度是否有標示公差', desc: '核對板材疊構總厚與機構公差。', enabled: true },
-            { id: 'SCH-23', ruleFrom: 'Miyabi', category: '機構圖紙', name: 'Sensor IC、連接器、LED 位置、零件限擺區、限高區、彎折區、補強板、鋼片 SUS、機種版本資訊絲印區及 PPID 標籤位置是否都有標示', desc: '確認機構圖所有關鍵區域標示完整。', enabled: true },
-            { id: 'SCH-24', ruleFrom: 'Miyabi', category: '機構圖紙', name: '補強板、鋼片位置是否有標示公差', desc: '確認 Stiffener 尺寸與位置公差。', enabled: true },
-            // Goodix 線路規則 (26~32)
-            { id: 'SCH-GDX-01', ruleFrom: 'Goodix', category: '功能設計', name: '一鍵登入開關 (SSO_EN)，需連接 MCU GPIOI_I (Input)', desc: '核對 Goodix 方案 SSO_EN 腳位連接。', enabled: true },
-            { id: 'SCH-GDX-02', ruleFrom: 'Goodix', category: '功能設計', name: '系統電源判斷 (EC STATE)，需連接 MCU WAKEUP (Input)，確認是否符合 (S0/MS為High, S3/S4/S5為Low)', desc: '確認 EC_STATE 連接與準位邏輯。', enabled: true },
-            { id: 'SCH-GDX-03', ruleFrom: 'Goodix', category: '功能設計', name: '防誤觸 (EC CTRL)，需連接 MCU POWER_EN (Output)，Active low/High 由專案決定', desc: '核對 EC_CTRL 防誤觸控制腳位。', enabled: true },
-            { id: 'SCH-GDX-04', ruleFrom: 'Goodix', category: '功能設計', name: '筆電盒蓋偵測 (LID)，需連接至 MCU WAKEUP or GPIOI_H (Input) (盒蓋為Low，開蓋為High)', desc: '核對 LID 訊號連接與邏輯準位。', enabled: true },
-            { id: 'SCH-GDX-05', ruleFrom: 'Goodix', category: '功能設計', name: 'Reset 功能，需連接 MCU RST (Input)，Active low', desc: '核對 /RST 腳位連接。', enabled: true },
-            { id: 'SCH-GDX-06', ruleFrom: 'Goodix', category: '功能設計', name: '若主機端 Reset 訊號為 High，則需有 MOS 反向電路', desc: '檢查 10K + NMOS 反向器電路避免漏電與邏輯錯誤。', enabled: true },
-            { id: 'SCH-GDX-07', ruleFrom: 'Goodix', category: '測試點', name: '需留 Debug 測試點 TRST/TDO/TMS/TCK/TDI/VEFUSE/SMOSI/UART0_TX/GPIO_E', desc: '確認 Goodix USB/量產必留測試點齊全。', enabled: true },
-            // Synaptics 線路規則 (33~39)
-            { id: 'SCH-SYN-01', ruleFrom: 'Synaptics', category: '零件設計', name: '需在 EGND 與 IC GND 之間預留 0201 (0 ohm 電阻 or 0.1uF 電容) 不上件', desc: '預留 ESD 放電橋接焊盤 (預設 NC)。', enabled: true },
-            { id: 'SCH-SYN-02', ruleFrom: 'Synaptics', category: '零件設計', name: '電源 (VDD) 需有解耦電容 (10uF)', desc: '確認 VDD 端配置 10uF 去耦電容靠近 Sensor。', enabled: true },
-            { id: 'SCH-SYN-03', ruleFrom: 'Synaptics', category: '功能設計', name: '一鍵登入開關 (SSO_EN)，需連接 MCU SPI_MAS_D3 (Input)', desc: '核對 FS78 SSO_EN 腳位定義。', enabled: true },
-            { id: 'SCH-SYN-04', ruleFrom: 'Synaptics', category: '功能設計', name: '筆電盒蓋偵測 (LID)，需連接至 MCU SPI_MAS2_SCK (Input)', desc: '核對 FS78 LID_CLOSE 腳位定義。', enabled: true },
-            { id: 'SCH-SYN-05', ruleFrom: 'Synaptics', category: '功能設計', name: '防誤觸 (FPR_SCAN)，需連接 MCU SPI_MAS2_SS_N (Output)', desc: '核對 FS78 FPR_SCAN 輸出腳位定義。', enabled: true },
-            { id: 'SCH-SYN-06', ruleFrom: 'Synaptics', category: '功能設計', name: 'Reset 功能，需連接 MCU RESET_N (Input)，100K 上拉電阻至 VDD', desc: '確認 E6 RESET_N 具有 100kΩ Pull-up 至 VDD。', enabled: true },
-            { id: 'SCH-SYN-07', ruleFrom: 'Synaptics', category: '測試點設計', name: '需留測試點 VDD/SPI_SLV_DRDY/SPI_SLV_SCK/SPI_SLV_SS_N/SPI_SLV_MOSI/SPI_SLV_MISO/GND', desc: '核對 FS78 產測必留測試點（USB 方案亦含 DP/DM）。', enabled: true }
-        ];
-
         const DEFAULT_RFPC_LAYOUT_RULES = [
             // Miyabi Layout 基礎規則 (1~45)
             { id: 'LYT-01', ruleFrom: 'Miyabi', category: '疊構設計', name: '兩層板 (2L) 之層別規劃須符合 RD 初始定義，標準疊構配置為：TOP / BOTTOM', desc: '核對 2L 層別規劃。', enabled: true },
@@ -802,13 +761,6 @@
             { id: 'PST-01', ruleFrom: 'Miyabi', category: '後處理交付', name: '零件與 PPID 同一面時須通知 SMT；轉出 DXF 給 ME、Gerber 給 SMT 與 Sensor Vendor 確認', desc: '確認量產前所有跨部門交付資料無誤。', enabled: true }
         ];
 
-        // PCB 硬板獨立預設規則
-        const DEFAULT_PCB_SCHEMATIC_RULES = [
-            { id: 'PCB-S01', ruleFrom: 'Miyabi', category: '電源與保護', name: '確認所有電源輸入端具備 TVS / ESD 防護與過流保護 (Fuse/PTC)', desc: '核對硬板電源入口保護設計。', enabled: true },
-            { id: 'PCB-S02', ruleFrom: 'Miyabi', category: '介面設計', name: '確認連接器 Pinout、防呆方向與對接線材定義 100% 一致', desc: '避免對接板或線材反插燒毀。', enabled: true },
-            { id: 'PCB-S03', ruleFrom: 'Miyabi', category: 'ERC檢查', name: '確認所有 IC 電源去耦電容齊全、無浮接腳位與 Net 名稱拼寫錯誤', desc: '完成線路圖 ERC 審查。', enabled: true }
-        ];
-
         const DEFAULT_PCB_LAYOUT_RULES = [
             { id: 'PCB-L01', ruleFrom: 'Miyabi', category: '疊構與阻抗', name: '確認多層 PCB 疊構定義與高速差分線 (USB 90Ω / 單端 50Ω) 阻抗控制', desc: '維持完整參考平面無跨分割。', enabled: true },
             { id: 'PCB-L02', ruleFrom: 'Miyabi', category: '線寬線距', name: '一般訊號線寬/線距 ≥ 4mil (0.1mm)，電源線寬依載流量加寬並採多 Via 換層', desc: '符合一般硬板廠製程能力。', enabled: true },
@@ -824,12 +776,10 @@
         function createDefaultGlobalRules() {
             return {
                 rfpc: {
-                    schematic: JSON.parse(JSON.stringify(DEFAULT_RFPC_SCHEMATIC_RULES)),
                     design: JSON.parse(JSON.stringify(DEFAULT_RFPC_LAYOUT_RULES)),
                     production: JSON.parse(JSON.stringify(DEFAULT_RFPC_PRODUCTION_RULES))
                 },
                 pcb: {
-                    schematic: JSON.parse(JSON.stringify(DEFAULT_PCB_SCHEMATIC_RULES)),
                     design: JSON.parse(JSON.stringify(DEFAULT_PCB_LAYOUT_RULES)),
                     production: JSON.parse(JSON.stringify(DEFAULT_PCB_PRODUCTION_RULES))
                 }
@@ -852,7 +802,7 @@
 
         // 規則設定彈窗暫存狀態
         let ruleModalBoard = 'rfpc';
-        let ruleModalStage = 'schematic';
+        let ruleModalStage = 'design';
         let ruleModalVendorFilter = 'ALL';
         let projectModalMode = 'create';
 
@@ -861,7 +811,6 @@
         let encryptedVaultPayload = null;
 
         // 檔案二進位快取：嚴格依 [projectId][stage] 隔離，絕不混雜其他專案
-        // fileBinaryCache[projectId][stage][fileId] = { base64, mimeType, dataUrl, excelText, excelImages: [{name, base64, mimeType, dataUrl}] }
         const fileBinaryCache = {};
 
         function createDefaultProject(name = 'RFPC_指紋辨識模組', rev = 'Rev 1.0', boardType = 'rfpc', vendor = 'Goodix') {
@@ -922,8 +871,9 @@
             return ensureProjectStructure(proj);
         }
 
-        // 取得本專案在目前階段適用的規則（Miyabi 基礎必查 + 該專案指定廠牌）
+        // 取得本專案在 Layout / 生產階段適用的規則（Miyabi 基礎必查 + 該專案指定廠牌）
         function getApplicableRules(proj, stage) {
+            if (stage === 'schematic') return [];
             const board = proj.boardType || 'rfpc';
             const vendor = proj.vendor || 'Goodix';
             const list = (globalRules[board] && globalRules[board][stage]) ? globalRules[board][stage] : [];
@@ -993,17 +943,19 @@
         async function loadCloudSettings() {
             if (!db || !currentUser) return;
             try {
-                // 載入全域規則庫
                 const rulesRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'global_rules_v261218d');
                 const rulesSnap = await getDoc(rulesRef);
                 if (rulesSnap.exists() && rulesSnap.data().rules) {
-                    globalRules = rulesSnap.data().rules;
+                    const cloudR = rulesSnap.data().rules;
+                    if (cloudR.rfpc?.design) globalRules.rfpc.design = cloudR.rfpc.design;
+                    if (cloudR.rfpc?.production) globalRules.rfpc.production = cloudR.rfpc.production;
+                    if (cloudR.pcb?.design) globalRules.pcb.design = cloudR.pcb.design;
+                    if (cloudR.pcb?.production) globalRules.pcb.production = cloudR.pcb.production;
                     renderCurrentStageUI();
                 } else {
                     await saveGlobalRulesToCloud();
                 }
 
-                // 載入加密 API Key 保險箱
                 const vaultRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'api_key_vault');
                 const vaultSnap = await getDoc(vaultRef);
                 if (vaultSnap.exists()) {
@@ -1282,10 +1234,25 @@
                 }
             });
 
+            // 依階段控制「板材規則 / 廠牌 / 啟用規則」顯示與隱藏（線路階段隱藏，Layout 與生產保留）
+            const bvrBar = document.getElementById('boardVendorRulesBar');
+            if (bvrBar) {
+                if (currentStage === 'schematic') {
+                    bvrBar.classList.add('hidden');
+                    bvrBar.classList.remove('flex');
+                } else {
+                    bvrBar.classList.remove('hidden');
+                    bvrBar.classList.add('flex');
+                }
+            }
+
             // 更新階段文字與標籤
             const boardText = (proj.boardType || 'rfpc').toUpperCase();
             const applicableRules = getApplicableRules(proj, currentStage);
-            document.getElementById('activeRulesCountText').textContent = `啟用規則：${applicableRules.length} 條 (Miyabi + ${proj.vendor})`;
+            const activeRulesText = document.getElementById('activeRulesCountText');
+            if (activeRulesText) {
+                activeRulesText.textContent = `啟用規則：${applicableRules.length} 條 (Miyabi + ${proj.vendor})`;
+            }
 
             const stageBadge = document.getElementById('stageBadgeLabel');
             const dzTitle = document.getElementById('dropzoneTitle');
@@ -1302,7 +1269,7 @@
                 analyzeBtnText.textContent = '開始檢查（線路）';
                 crossBanner.classList.add('hidden');
                 reportTitle.textContent = '線路 (Schematic) AI 審查表';
-                reportSub.textContent = `核對範圍：Miyabi 基礎 + ${proj.vendor} 專屬線路規則，並額外列出未完善風險`;
+                reportSub.textContent = '由 Gemini 資深硬體 (EE) 專業技能全面審查線路圖，並自動比對專案專屬規格與額外風險';
             } else if (currentStage === 'design') {
                 stageBadge.textContent = `${boardText} · 設計 Layout`;
                 dzTitle.textContent = '丟入資料：PADS Gerber PDF / 各層截圖';
@@ -1331,7 +1298,7 @@
             renderReports();
         }
 
-        // --- 檔案上傳與 Excel DFM (.xlsx) 內嵌附圖解析 ---
+        // --- 檔案上傳與 Excel (.xlsx) 文字與內嵌附圖解析 ---
         function setupDropzone() {
             const dz = document.getElementById('dropzone');
             const input = document.getElementById('fileInput');
@@ -1359,10 +1326,23 @@
                 const fileId = 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
                 const ext = file.name.split('.').pop().toLowerCase();
                 const isExcel = ['xlsx', 'xls', 'csv'].includes(ext);
-
-                let defaultLayer = currentStage === 'schematic' ? 'Schematic' : (currentStage === 'production' ? 'DFM / 機構圖' : 'L1 Top');
                 const lower = file.name.toLowerCase();
-                if (currentStage === 'design') {
+
+                // 依階段自動判別檔案角色 / 層別
+                let defaultLayer = 'L1 Top';
+                if (currentStage === 'schematic') {
+                    if (isExcel || lower.includes('rule') || lower.includes('check') || lower.includes('list') || lower.includes('guide')) {
+                        defaultLayer = '檢查規則 (Rule / Check List)';
+                    } else if (lower.includes('datasheet') || lower.includes('ds_') || lower.includes('_ds') || lower.includes('spec') || lower.includes('pod')) {
+                        defaultLayer = 'IC Datasheet';
+                    } else if (lower.includes('bom') || lower.includes('me_')) {
+                        defaultLayer = 'BOM / 機構圖紙';
+                    } else {
+                        defaultLayer = 'Schematic (線路圖)';
+                    }
+                } else if (currentStage === 'production') {
+                    defaultLayer = isExcel ? '板廠 DFM Excel' : 'DFM / 機構圖';
+                } else {
                     if (lower.includes('bot') || lower.includes('l4')) defaultLayer = 'L4 Bottom';
                     else if (lower.includes('gnd') || lower.includes('l2')) defaultLayer = 'L2 GND';
                     else if (lower.includes('int') || lower.includes('l3')) defaultLayer = 'L3 INT1';
@@ -1382,7 +1362,6 @@
                         const excelText = textParts.join('\n\n');
                         const excelImages = [];
 
-                        // 若為 .xlsx，使用 JSZip 擷取 xl/media/ 內嵌附圖
                         if (ext === 'xlsx' && typeof JSZip !== 'undefined') {
                             try {
                                 const zip = await JSZip.loadAsync(buf);
@@ -1415,7 +1394,7 @@
                             name: file.name,
                             size: file.size,
                             type: 'excel',
-                            layer: '板廠 DFM Excel',
+                            layer: defaultLayer,
                             metaNote: `${wb.SheetNames.length} 頁 / ${excelImages.length} 張附圖`
                         });
                         showToast(`已解析 Excel「${file.name}」（${wb.SheetNames.length} 頁、${excelImages.length} 張附圖）`, 'success');
@@ -1430,7 +1409,9 @@
                         r.readAsDataURL(file);
                     });
                     const base64 = dataUrl.split(',')[1];
-                    const mimeType = file.type || (ext === 'pdf' ? 'application/pdf' : 'image/png');
+                    const mimeType = ext === 'pdf'
+                        ? 'application/pdf'
+                        : (file.type || (ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : (ext === 'webp' ? 'image/webp' : 'image/png')));
 
                     fileBinaryCache[proj.id][currentStage][fileId] = {
                         base64,
@@ -1459,12 +1440,12 @@
             const container = document.getElementById('fileListContainer');
 
             if (files.length === 0) {
-                container.innerHTML = `<div class="text-center py-4 text-xs text-slate-400 bg-slate-50 rounded-xl border border-slate-100">尚未上傳本階段圖檔</div>`;
+                container.innerHTML = `<div class="text-center py-4 text-xs text-slate-400 bg-slate-50 rounded-xl border border-slate-100">尚未上傳本階段資料</div>`;
                 return;
             }
 
             const layerOptions = currentStage === 'schematic'
-                ? ['Schematic', 'BOM / Spec', '機構圖紙']
+                ? ['Schematic (線路圖)', 'IC Datasheet', '檢查規則 (Rule / Check List)', 'BOM / 機構圖紙']
                 : (currentStage === 'production'
                     ? ['板廠 DFM Excel', '機構單板圖', '連板圖 (Panel)', 'EQ 截圖']
                     : ['L1 Top', 'L2 GND', 'L3 INT1', 'L4 Bottom', 'Solder Mask', 'Silkscreen', '機構圖紙']);
@@ -1476,6 +1457,9 @@
                     : (f.type === 'pdf' ? 'bg-rose-50 text-rose-600 fa-solid fa-file-pdf' : 'bg-blue-50 text-blue-600 fa-solid fa-image');
                 const sizeKB = (f.size / 1024).toFixed(1) + ' KB';
 
+                // 相容舊紀錄層別名稱
+                const normalizedLayer = layerOptions.includes(f.layer) ? f.layer : layerOptions[0];
+
                 return `
                     <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 transition-colors">
                         <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1486,7 +1470,7 @@
                                 <p class="text-xs font-bold text-slate-800 truncate" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</p>
                                 <div class="flex flex-wrap items-center gap-1.5 mt-1">
                                     <select onchange="updateFileLayer('${f.id}', this.value)" class="text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5 text-slate-700">
-                                        ${layerOptions.map(opt => `<option value="${opt}" ${f.layer === opt ? 'selected' : ''}>${opt}</option>`).join('')}
+                                        ${layerOptions.map(opt => `<option value="${opt}" ${normalizedLayer === opt ? 'selected' : ''}>${opt}</option>`).join('')}
                                     </select>
                                     <span class="text-[10px] text-slate-400">${sizeKB}</span>
                                     ${f.metaNote ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">${escapeHtml(f.metaNote)}</span>` : ''}
@@ -1531,7 +1515,7 @@
             if (fileBinaryCache[proj.id]) fileBinaryCache[proj.id][currentStage] = {};
             saveProjectToCloud(proj);
             renderCurrentStageUI();
-            showToast('已清除本階段圖檔', 'info');
+            showToast('已清除本階段資料', 'info');
         }
         window.clearCurrentStageFiles = clearCurrentStageFiles;
 
@@ -1575,7 +1559,7 @@
             const container = document.getElementById('quickTagsContainer');
             if (!container) return;
             const tagsByStage = {
-                schematic: ['確認 3.3V / 5V 供電', '確認 Reset 反向 MOS', '檢查 USB 測試點位置', '確認一鍵開機 SSO_EN'],
+                schematic: ['確認 3.3V / 5V 供電', '核對 IC Datasheet 腳位定義', '檢查 USB 測試點與匹配電阻', '確認 Reset 準位與上拉/反向電路'],
                 design: ['4L: TOP/GND/INT1/BOT', 'USB 90Ω 差分阻抗', '彎折區嚴禁打 Via', 'EGND Ring 露銅 ≥ 0.2mm'],
                 production: ['鋼片接地阻抗 ≤ 5Ω', 'Underfill 不蓋 EGND', '逐條回覆板廠 EQ', '確認工藝邊 Fiducial']
             };
@@ -1647,7 +1631,6 @@
         // =====================================================================
         function updateKPIs(reports) {
             const total = reports.length;
-            const resolvedCount = reports.filter(r => r.resolved).length;
             const activeFails = reports.filter(r => !r.resolved && (r.severity === 'fail' || r.compliance === 'N')).length;
             const activeWarns = reports.filter(r => !r.resolved && r.severity === 'warning').length;
             const passOrDone = reports.filter(r => r.resolved || r.severity === 'pass' || r.compliance === 'Y' || r.compliance === 'NA').length;
@@ -1728,7 +1711,6 @@
             const extraFindings = proj.extraFindingsByStage?.[currentStage] || [];
             updateKPIs(reports);
 
-            // 更新三步驟進度條視覺
             const s2 = document.getElementById('step2Indicator');
             const s3 = document.getElementById('step3Indicator');
             if (reports.length > 0) {
@@ -1739,7 +1721,6 @@
                 s3.className = 'flex items-center gap-1.5 text-slate-400';
             }
 
-            // 篩選分頁按鈕
             const tabsContainer = document.getElementById('reportFilterTabs');
             const activeReports = reports.filter(r => !r.resolved);
             const resolvedReports = reports.filter(r => r.resolved);
@@ -1761,7 +1742,6 @@
                 </button>
             `).join('');
 
-            // 篩選與關鍵字搜尋
             const kw = (document.getElementById('reportSearchInput')?.value || '').trim().toLowerCase();
             let filtered = currentFilter === 'resolved'
                 ? resolvedReports
@@ -1788,12 +1768,12 @@
                     <div class="py-14 text-center space-y-2 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                         <i class="fa-solid fa-wand-magic-sparkles text-3xl text-slate-300"></i>
                         <p class="text-sm font-bold text-slate-600">尚未執行本階段 AI 審查</p>
-                        <p class="text-xs text-slate-400">請於左側拖入圖檔後，點擊上方「開始檢查」按鈕</p>
+                        <p class="text-xs text-slate-400">請於左側拖入資料後，點擊上方「開始檢查」按鈕</p>
                     </div>`;
             } else if (filtered.length === 0) {
                 container.innerHTML = `<div class="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">此篩選條件下沒有符合的項目</div>`;
             } else if (currentStage === 'schematic') {
-                // 線路審查：採用附圖一表格格式
+                // 線路審查：表格呈現
                 container.innerHTML = `
                     <div class="overflow-x-auto rounded-xl border border-slate-200">
                         <table class="w-full text-left border-collapse text-xs">
@@ -1819,7 +1799,7 @@
                                                 <span class="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">${escapeHtml(r.layer || 'Schematic')}</span>
                                             </td>
                                             <td class="p-2.5 text-center border-r border-slate-100">
-                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.ruleFrom === 'Miyabi' ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'}">${escapeHtml(r.ruleFrom || 'Miyabi')}</span>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">${escapeHtml(r.ruleFrom || '線路審查')}</span>
                                             </td>
                                             <td class="p-2.5 text-center border-r border-slate-100">
                                                 <select onchange="updateSchematicCompliance('${r.id}', this.value)" class="px-2 py-1 rounded-lg border font-bold text-xs ${compBg}">
@@ -1902,14 +1882,16 @@
         }
 
         // =====================================================================
-        // 7. Gemini AI 真實視覺 / PDF / Excel DFM 審查引擎
+        // 7. Gemini AI 真實視覺 / PDF / Excel 審查引擎
         // =====================================================================
         async function startAnalysis() {
             // 1. 強制檢查 API Key 是否已輸入並解鎖
-            if (!unlockedApiKey) {
+            const cleanKey = (unlockedApiKey || '').replace(/[\s"']/g, '').trim();
+            if (!cleanKey) {
                 openApiKeyReminderModal();
                 return;
             }
+            unlockedApiKey = cleanKey;
 
             const proj = getCurrentProject();
             const stageFiles = proj.filesByStage[currentStage] || [];
@@ -1933,47 +1915,53 @@
             analyzeBtn.classList.add('opacity-60');
 
             try {
-                const rulesText = applicableRules.map((r, i) =>
-                    `${i + 1}. [${r.id}] (來源:${r.ruleFrom} / 分類:${r.category}) ${r.name} — ${r.desc}`
-                ).join('\n');
-
                 const customSpecsText = activeCustomSpecs.length > 0
                     ? activeCustomSpecs.map((s, i) => `SPEC-${String(i + 1).padStart(2, '0')}: ${s.text}`).join('\n')
                     : '（無額外專案指定規格）';
 
                 let promptText = '';
                 if (currentStage === 'schematic') {
-                    promptText = `你是資深指紋模組硬體 (EE) 審查專家。請針對專案「${proj.name} (${proj.rev})」、板材「${proj.boardType.toUpperCase()}」、Sensor 廠牌「${proj.vendor}」上傳的線路圖 PDF/圖檔進行嚴謹審查。
-【必須逐條檢查的 Check List（僅限 Miyabi 基礎 + ${proj.vendor} 規範）】
-${rulesText}
+                    promptText = `你是資深硬體電路設計 (EE) 審查專家。請完全運用你的專業硬體工程知識與審查技能，針對專案「${proj.name} (${proj.rev})」所上傳的線路圖 PDF / 原理圖截圖（以及若同時上傳的 Datasheet、BOM 或規格文件）進行全面、嚴謹的硬體線路審查。
+
+【Gemini 資深硬體 (EE) 核心審查面向】
+1. 電源設計與保護：確認各電源軌 (VDD/AVDD/VDDIO/VBUS) 電壓準位、LDO/濾波拓撲、去耦電容容值與耐壓、TVS/ESD/PTC Fuse 保護配置、防倒灌與上電時序。
+2. 介面與訊號完整性：檢查 USB (D+/D- 匹配電阻、ESD 防護、測試點位置)、SPI/I2C/UART (上拉/下拉、阻尼電阻、準位匹配)、連接器 Pinout 與防呆方向。
+3. 控制邏輯與 GPIO 狀態：檢查 Reset 電路 (上拉/反向 MOS/防漏電)、Interrupt / Wakeup / LID / 電源控制腳位的預設準位，避免浮空 (Floating) 或高低準位衝突。
+4. 主被動元件選型與額定值：檢查電阻阻值與功率、電容耐壓、LED 限流電阻與電流額定、MOSFET/二極體極性與耐壓，以及料號標示完整性。
+5. 線路連接正確性 (ERC) 與可測性 (DFT)：檢查網路名稱拼寫一致性、未接腳 (NC) 處理、電源/地短路風險、量產與除錯測試點 (Test Points) 預留。
+6. 若上傳檔案中包含 IC Datasheet 或專屬規範文件，請務必嚴格交叉比對該文件之腳位定義與參考電路。
 
 【本專案額外必查規格】
 ${customSpecsText}
 
 【輸出要求】
-請回傳純 JSON 物件（不要任何 Markdown 標記），格式如下：
+請回傳純 JSON 物件（不要任何 Markdown 標記），逐項列出你審查後的關鍵檢查項目與判定結果：
 {
   "items": [
     {
-      "ruleId": "規則編號或 SPEC-01",
-      "ruleFrom": "Miyabi 或 ${proj.vendor} 或 專案規格",
-      "layer": "分類",
-      "ruleName": "規則名稱",
+      "ruleId": "EE-01 或 SPEC-01",
+      "ruleFrom": "Gemini EE 或 Datasheet 或 專案規格",
+      "layer": "審查分類 (如 電源設計 / 介面設計 / 控制邏輯 / 元件選型 / ERC與測試點)",
+      "ruleName": "檢查項目名稱",
       "compliance": "Y 或 N 或 NA",
       "severity": "fail (當N) 或 pass (當Y/NA) 或 warning",
-      "issue": "從線路圖實際觀察到的證據或風險說明",
-      "suggestion": "具體修改對策或確認建議"
+      "issue": "從線路圖實際觀察到的電路證據或風險說明",
+      "suggestion": "具體可執行的硬體修改對策或確認建議"
     }
   ],
   "extraFindings": [
     {
-      "title": "Check List 之外發現的未完善項目或潛在線路風險",
-      "detail": "具體問題描述",
+      "title": "額外發現的未完善項目或進階硬體優化建議",
+      "detail": "具體問題與潛在風險描述",
       "suggestion": "改善建議"
     }
   ]
 }`;
                 } else if (currentStage === 'design') {
+                    const rulesText = applicableRules.map((r, i) =>
+                        `${i + 1}. [${r.id}] (來源:${r.ruleFrom} / 分類:${r.category}) ${r.name} — ${r.desc}`
+                    ).join('\n');
+
                     promptText = `你是資深 RFPC/PCB Layout 審查專家。請針對專案「${proj.name} (${proj.rev})」、板材「${proj.boardType.toUpperCase()}」、Sensor 廠牌「${proj.vendor}」上傳的 Gerber / Layout 圖檔進行嚴謹審查。
 【必須檢查的 Check List（僅限 Miyabi 基礎 + ${proj.vendor} 規範）】
 ${rulesText}
@@ -1998,6 +1986,10 @@ ${customSpecsText}
   "extraFindings": []
 }`;
                 } else {
+                    const rulesText = applicableRules.map((r, i) =>
+                        `${i + 1}. [${r.id}] (來源:${r.ruleFrom} / 分類:${r.category}) ${r.name} — ${r.desc}`
+                    ).join('\n');
+
                     promptText = `你是資深 PCB/FPC 製程與 DFM 工程師。請嚴格針對【單一專案：${proj.name} (${proj.rev})】（板材：${proj.boardType.toUpperCase()} / 廠牌：${proj.vendor}）上傳的板廠 DFM Excel（含附圖）、機構圖與同專案 Layout 圖檔進行交叉比對與逐題回覆（絕不可引用其他專案資料）。
 【生產與 DFM 檢查規則】
 ${rulesText}
@@ -2029,13 +2021,13 @@ ${customSpecsText}
                 for (const f of realFilesWithData) {
                     const cached = fileBinaryCache[proj.id][currentStage][f.id];
                     if (cached.isExcel) {
-                        parts.push({ text: `\n【板廠 DFM Excel 檔名：${f.name}】\n${(cached.excelText || '').slice(0, 24000)}` });
+                        parts.push({ text: `\n【Excel 檔案：${f.name}（角色/分類：${f.layer}）】\n${(cached.excelText || '').slice(0, 24000)}` });
                         for (const img of (cached.excelImages || []).slice(0, 8)) {
                             parts.push({ text: `（Excel 內嵌附圖：${img.name}）` });
                             parts.push({ inline_data: { mime_type: img.mimeType, data: img.base64 } });
                         }
                     } else {
-                        parts.push({ text: `\n【圖檔：${f.name}（層別/類別：${f.layer}）】` });
+                        parts.push({ text: `\n【上傳資料：${f.name}（角色/層別：${f.layer}）】` });
                         parts.push({ inline_data: { mime_type: cached.mimeType, data: cached.base64 } });
                     }
                 }
@@ -2067,7 +2059,13 @@ ${customSpecsText}
 
                 if (!resp.ok) {
                     const errJson = await resp.json().catch(() => ({}));
-                    throw new Error(errJson.error?.message || `HTTP ${resp.status}`);
+                    const msg = errJson.error?.message || `HTTP ${resp.status}`;
+                    if (msg.toLowerCase().includes('api key not valid') || msg.toLowerCase().includes('api_key_invalid') || resp.status === 403) {
+                        showToast('API Key 無效！請貼入「Google AI Studio」的 Gemini API Key（非 Firebase apiKey）', 'error');
+                        openApiKeyModal(true);
+                        return;
+                    }
+                    throw new Error(msg);
                 }
 
                 const data = await resp.json();
@@ -2081,7 +2079,7 @@ ${customSpecsText}
                 proj.reportsByStage[currentStage] = items.map((it, idx) => ({
                     id: 'rep_' + Date.now() + '_' + idx,
                     ruleId: it.ruleId || `ITEM-${idx + 1}`,
-                    ruleFrom: it.ruleFrom || 'Miyabi',
+                    ruleFrom: it.ruleFrom || (currentStage === 'schematic' ? 'Gemini EE' : 'Miyabi'),
                     layer: it.layer || (currentStage === 'schematic' ? 'Schematic' : '全板'),
                     ruleName: it.ruleName || '檢查項目',
                     compliance: it.compliance || (it.severity === 'fail' ? 'N' : 'Y'),
@@ -2110,12 +2108,12 @@ ${customSpecsText}
         window.startAnalysis = startAnalysis;
 
         // =====================================================================
-        // 8. 全域規則設定彈窗管理
+        // 8. 全域規則設定彈窗管理（Layout 與生產階段）
         // =====================================================================
         function openRuleModal() {
             const proj = getCurrentProject();
             ruleModalBoard = proj.boardType || 'rfpc';
-            ruleModalStage = currentStage;
+            ruleModalStage = currentStage === 'production' ? 'production' : 'design';
             ruleModalVendorFilter = 'ALL';
             renderRuleModal();
             const modal = document.getElementById('ruleModal');
@@ -2151,7 +2149,6 @@ ${customSpecsText}
         window.setRuleVendorFilter = setRuleVendorFilter;
 
         function renderRuleModal() {
-            // 板材按鈕樣式
             ['rfpc', 'pcb'].forEach(b => {
                 const btn = document.getElementById(b === 'rfpc' ? 'ruleBoardBtnRfpc' : 'ruleBoardBtnPcb');
                 btn.className = b === ruleModalBoard
@@ -2159,19 +2156,17 @@ ${customSpecsText}
                     : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
             });
 
-            // 階段按鈕樣式
-            const stageMap = { schematic: 'ruleStageBtnSchematic', design: 'ruleStageBtnDesign', production: 'ruleStageBtnProduction' };
+            const stageMap = { design: 'ruleStageBtnDesign', production: 'ruleStageBtnProduction' };
             Object.entries(stageMap).forEach(([k, id]) => {
                 const btn = document.getElementById(id);
                 const cnt = (globalRules[ruleModalBoard]?.[k] || []).length;
-                const label = k === 'schematic' ? `⚡ 線路規則 (${cnt})` : (k === 'design' ? `📐 Layout 規則 (${cnt})` : `🏭 生產規則 (${cnt})`);
+                const label = k === 'design' ? `📐 Layout 規則 (${cnt})` : `🏭 生產規則 (${cnt})`;
                 btn.textContent = label;
                 btn.className = k === ruleModalStage
                     ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-xs border border-blue-200'
                     : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
             });
 
-            // 來源篩選按鈕
             const vendors = ['ALL', 'Miyabi', 'Goodix', 'Synaptics', 'Elan', 'EGIS'];
             document.getElementById('ruleVendorFilterBtns').innerHTML = vendors.map(v => `
                 <button onclick="setRuleVendorFilter('${v}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${ruleModalVendorFilter === v ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
@@ -2355,7 +2350,7 @@ ${customSpecsText}
             }
         }
 
-        function openApiKeyModal() {
+        function openApiKeyModal(forceResetForInvalidKey = false) {
             const banner = document.getElementById('vaultStatusBanner');
             const unlockSec = document.getElementById('vaultUnlockSection');
             const setupSec = document.getElementById('vaultSetupSection');
@@ -2365,7 +2360,15 @@ ${customSpecsText}
             setupSec.classList.add('hidden'); setupSec.classList.remove('flex');
             unlockedActs.classList.add('hidden'); unlockedActs.classList.remove('flex');
 
-            if (unlockedApiKey) {
+            if (forceResetForInvalidKey) {
+                banner.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold';
+                banner.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> 目前的金鑰被 Google 判定無效！請貼入正確的 <strong>Google AI Studio Gemini API Key</strong>（請勿使用 Firebase 的 apiKey）。';
+                setupSec.classList.remove('hidden');
+                setupSec.classList.add('flex');
+                document.getElementById('vaultApiKeyInput').value = '';
+                document.getElementById('vaultSetPwdInput').value = '';
+                setTimeout(() => document.getElementById('vaultApiKeyInput').focus(), 60);
+            } else if (unlockedApiKey) {
                 banner.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold';
                 banner.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i> Gemini API Key 已解鎖，可正常執行 AI 審查。';
                 unlockedActs.classList.remove('hidden');
@@ -2414,10 +2417,14 @@ ${customSpecsText}
         window.showVaultSetupSection = showVaultSetupSection;
 
         async function saveApiKeyVault() {
-            const keyVal = document.getElementById('vaultApiKeyInput').value.trim();
+            const keyVal = document.getElementById('vaultApiKeyInput').value.replace(/[\s"']/g, '').trim();
             const pwdVal = document.getElementById('vaultSetPwdInput').value.trim();
             if (!keyVal) {
                 showToast('請輸入有效的 Gemini API Key', 'warning');
+                return;
+            }
+            if (keyVal === USER_FIREBASE_CONFIG.apiKey) {
+                showToast('您貼入的是 Firebase apiKey！請改貼 Google AI Studio 的 Gemini API Key', 'error');
                 return;
             }
             unlockedApiKey = keyVal;
@@ -2454,7 +2461,7 @@ ${customSpecsText}
                 return;
             }
             try {
-                unlockedApiKey = await decryptApiKey(encryptedVaultPayload, pwdVal);
+                unlockedApiKey = (await decryptApiKey(encryptedVaultPayload, pwdVal)).replace(/[\s"']/g, '').trim();
                 updateApiKeyHeaderStatus();
                 closeApiKeyModal();
                 showToast('API Key 解鎖成功，可開始 AI 審查', 'success');
@@ -2477,7 +2484,7 @@ ${customSpecsText}
             if (desc) {
                 desc.textContent = encryptedVaultPayload
                     ? '偵測到您已將 API Key 加密儲存在雲端保險箱，請先輸入密碼解鎖後再開始 AI 檢查。'
-                    : '在開始執行 AI 檢查前，請先貼上您的 Gemini API Key（可一併設定密碼加密同步至雲端）。';
+                    : '在開始執行 AI 檢查前，請先貼上您的 Google AI Studio Gemini API Key（可一併設定密碼加密同步至雲端）。';
             }
             const modal = document.getElementById('apiKeyReminderModal');
             modal.classList.remove('hidden');
@@ -2509,14 +2516,18 @@ ${customSpecsText}
                 return;
             }
             const stageLabel = currentStage === 'schematic' ? '設計・線路' : (currentStage === 'production' ? '生產階段' : '設計・Layout');
+            const headerMeta = currentStage === 'schematic'
+                ? `【${proj.name} (${proj.rev})】${stageLabel} 審查摘要 (${APP_VERSION})`
+                : `【${proj.name} (${proj.rev})】${(proj.boardType || 'rfpc').toUpperCase()} / ${proj.vendor || 'Goodix'} — ${stageLabel} 審查摘要 (${APP_VERSION})`;
+
             const lines = [
-                `【${proj.name} (${proj.rev})】${(proj.boardType || 'rfpc').toUpperCase()} / ${proj.vendor || 'Goodix'} — ${stageLabel} 審查摘要 (${APP_VERSION})`,
-                `總計：${reports.length} 項｜未修錯誤：${reports.filter(r => !r.resolved && r.severity === 'fail').length}｜警告：${reports.filter(r => !r.resolved && r.severity === 'warning').length}｜已修改：${reports.filter(r => r.resolved).length}`,
+                headerMeta,
+                `總計：${reports.length} 項｜未修錯誤：${reports.filter(r => !r.resolved && (r.severity === 'fail' || r.compliance === 'N')).length}｜警告：${reports.filter(r => !r.resolved && r.severity === 'warning').length}｜已修改：${reports.filter(r => r.resolved).length}`,
                 ''
             ];
             reports.forEach((r, idx) => {
                 const statusStr = r.resolved ? '[已修改]' : (currentStage === 'schematic' ? `[${r.compliance || 'N'}]` : `[${r.severity.toUpperCase()}]`);
-                lines.push(`${idx + 1}. ${statusStr} (${r.ruleFrom || 'Miyabi'} / ${r.ruleId}) ${r.ruleName}`);
+                lines.push(`${idx + 1}. ${statusStr} (${r.ruleFrom || '審查'} / ${r.ruleId}) ${r.ruleName}`);
                 lines.push(`   問題/證據：${r.issue}`);
                 lines.push(`   建議對策：${r.suggestion}`);
             });
@@ -2536,7 +2547,7 @@ ${customSpecsText}
             const md = [
                 `# ${proj.name} (${proj.rev}) — ${stageLabel} AI 審查報告`,
                 `- 工具版次：${APP_VERSION}`,
-                `- 板材 / 廠牌：${(proj.boardType || 'rfpc').toUpperCase()} / ${proj.vendor || 'Goodix'}`,
+                ...(currentStage === 'schematic' ? [] : [`- 板材 / 廠牌：${(proj.boardType || 'rfpc').toUpperCase()} / ${proj.vendor || 'Goodix'}`]),
                 `- 掃描時間：${proj.lastScanTimeByStage?.[currentStage] || ''}`,
                 '',
                 '| No. | 編號 | 來源 | 類別/層別 | 狀態 | 規則名稱 | 審查結果 | 建議對策 |',
@@ -2545,7 +2556,7 @@ ${customSpecsText}
             reports.forEach((r, idx) => {
                 const st = r.resolved ? '已完成修改' : (currentStage === 'schematic' ? (r.compliance || 'N') : r.severity.toUpperCase());
                 const esc = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
-                md.push(`| ${idx + 1} | ${esc(r.ruleId)} | ${esc(r.ruleFrom || 'Miyabi')} | ${esc(r.layer)} | ${st} | ${esc(r.ruleName)} | ${esc(r.issue)} | ${esc(r.suggestion)} |`);
+                md.push(`| ${idx + 1} | ${esc(r.ruleId)} | ${esc(r.ruleFrom || '審查')} | ${esc(r.layer)} | ${st} | ${esc(r.ruleName)} | ${esc(r.issue)} | ${esc(r.suggestion)} |`);
             });
             const safeName = `${proj.name}_${proj.rev}_${stageLabel}_report`.replace(/[\\/:*?"<>|\s]+/g, '_');
             downloadFile(`${safeName}.md`, md.join('\n'), 'text/markdown;charset=utf-8;');
@@ -2568,7 +2579,7 @@ ${customSpecsText}
             reports.forEach((r, idx) => {
                 const comp = currentStage === 'schematic' ? (r.compliance || 'N') : r.severity.toUpperCase();
                 rows.push([
-                    idx + 1, r.ruleId, r.ruleName, r.ruleFrom || 'Miyabi', r.layer, comp,
+                    idx + 1, r.ruleId, r.ruleName, r.ruleFrom || '審查', r.layer, comp,
                     r.resolved ? '已修改' : '待處理', r.issue, r.suggestion
                 ].map(csvEsc).join(','));
             });
@@ -2642,7 +2653,7 @@ ${customSpecsText}
                 toast.style.opacity = '0';
                 toast.style.transition = 'opacity 0.25s ease';
                 setTimeout(() => toast.remove(), 260);
-            }, 3200);
+            }, 3500);
         }
 
         window.renderReports = renderReports;
