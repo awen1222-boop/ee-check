@@ -172,6 +172,11 @@
                         <button id="stageBtnDesign" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all">
                             📐 設計：Layout
                         </button>
+                        <button id="stageBtnProduction" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all">
+                            🏭 生產階段 (DFM)
+                        </button>
+                    </div>
+
                     <!-- 板材與廠牌設定（全階段保留 RFPC/PCB；廠牌僅於 Layout/生產顯示；啟用規則於 RFPC 線路及 Layout/生產顯示） -->
                     <div id="boardVendorRulesBar" class="flex flex-wrap items-center gap-3 text-xs">
                         <!-- 板材 RFPC / PCB -->
@@ -870,6 +875,10 @@
                     proj = projects[0];
                 }
                 currentProjectId = proj.id;
+            }
+            return ensureProjectStructure(proj);
+        }
+
         // 取得本專案適用的規則（RFPC 線路：全部已啟用之 RFPC 線路規則；PCB 線路：純 AI 審查；Layout/生產：Miyabi 基礎 + 指定廠牌）
         function getApplicableRules(proj, stage) {
             const board = proj.boardType || 'rfpc';
@@ -1218,11 +1227,28 @@
         function renderCurrentStageUI() {
             const proj = getCurrentProject();
 
+            // 同步三階段分頁按鈕樣式
+            const stageBtns = {
+                schematic: document.getElementById('stageBtnSchematic'),
+                design: document.getElementById('stageBtnDesign'),
+                production: document.getElementById('stageBtnProduction')
+            };
+            Object.entries(stageBtns).forEach(([key, btn]) => {
+                if (!btn) return;
+                if (key === currentStage) {
+                    btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all bg-white text-blue-700 shadow-xs border border-blue-200';
+                } else {
+                    btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900';
+                }
+            });
+
             // 同步板材與廠牌控制項
             document.querySelectorAll('input[name="boardTypeRadio"]').forEach(r => {
                 r.checked = (r.value === (proj.boardType || 'rfpc'));
             });
             const vSel = document.getElementById('vendorSelect');
+            if (vSel) vSel.value = proj.vendor || 'Goodix';
+
             // 依階段與板材控制「板材規則 / 廠牌 / 啟用規則 / PCB AI 標籤」顯示與隱藏
             const vendorWrap = document.getElementById('vendorControlWrap');
             const activeRulesBtn = document.getElementById('activeRulesBtn');
@@ -2163,6 +2189,21 @@ ${customSpecsText}
         function setRuleVendorFilter(v) {
             ruleModalVendorFilter = v;
             renderRuleModal();
+        }
+        window.setRuleVendorFilter = setRuleVendorFilter;
+
+        function renderRuleModal() {
+            const rfpcBtn = document.getElementById('ruleBoardBtnRfpc');
+            const pcbBtn = document.getElementById('ruleBoardBtnPcb');
+            if (rfpcBtn && pcbBtn) {
+                rfpcBtn.className = ruleModalBoard === 'rfpc'
+                    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-xs border border-blue-200'
+                    : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
+                pcbBtn.className = ruleModalBoard === 'pcb'
+                    ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-xs border border-blue-200'
+                    : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
+            }
+
             const schBtn = document.getElementById('ruleStageBtnSchematic');
             if (schBtn) {
                 if (ruleModalBoard === 'rfpc') {
