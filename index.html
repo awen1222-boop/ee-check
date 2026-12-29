@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PCB Check Layout AI 檢查工具 (V261221B)</title>
+    <title>PCB Check Layout AI 檢查工具 (V261229A)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Awesome Icons -->
@@ -55,7 +55,7 @@
                     <p class="text-[11px] text-slate-500 font-medium">AI 規則與 DFM 審查平台</p>
                 </div>
             </div>
-            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261221B</span>
+            <span class="lg:hidden px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">V261229A</span>
         </div>
 
         <nav class="p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible flex-1">
@@ -80,7 +80,7 @@
             <div class="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/70 border border-slate-200/80">
                 <div class="flex items-center justify-between mb-1">
                     <span class="text-[11px] font-bold text-slate-700">工具版本編碼</span>
-                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261221B</span>
+                    <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold tracking-wide">V261229A</span>
                 </div>
                 <p class="text-[11px] text-slate-500 leading-relaxed">
                     支援線路 (RFPC 規則+AI / PCB AI)、Layout (RFPC/PCB 與廠牌分流) 及板廠 Excel DFM 附圖解析。
@@ -652,7 +652,7 @@
             appId: "1:682196076078:web:ec9dcae7e70e44a9ae01bf"
         };
 
-        const APP_VERSION = "V261221B";
+        const APP_VERSION = "V261229A";
         const GEMINI_MODEL = "gemini-3-flash-preview";
 
         // =====================================================================
@@ -1350,6 +1350,49 @@
             });
         }
 
+        // 將大型內嵌附圖縮放並壓縮為輕量 JPEG，避免記憶體暴增 (Out of Memory)
+        async function compressImageBlobToJpeg(blob, maxDim = 1280, quality = 0.78) {
+            return new Promise((resolve, reject) => {
+                const objUrl = URL.createObjectURL(blob);
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        let w = img.naturalWidth || img.width;
+                        let h = img.naturalHeight || img.height;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.max(1, Math.round(w * ratio));
+                            h = Math.max(1, Math.round(h * ratio));
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                        canvas.width = 0;
+                        canvas.height = 0;
+                        URL.revokeObjectURL(objUrl);
+                        resolve({
+                            base64: dataUrl.split(',')[1],
+                            mimeType: 'image/jpeg',
+                            dataUrl
+                        });
+                    } catch (e) {
+                        URL.revokeObjectURL(objUrl);
+                        reject(e);
+                    }
+                };
+                img.onerror = (e) => {
+                    URL.revokeObjectURL(objUrl);
+                    reject(e);
+                };
+                img.src = objUrl;
+            });
+        }
+
         async function handleFiles(fileList) {
             const proj = getCurrentProject();
             if (!fileBinaryCache[proj.id]) fileBinaryCache[proj.id] = { schematic: {}, design: {}, production: {} };
@@ -1384,30 +1427,89 @@
 
                 if (isExcel) {
                     try {
+                        showToast(`正在解析 Excel「${file.name}」，請稍候...`, 'info');
                         const buf = await file.arrayBuffer();
-                        const wb = XLSX.read(buf, { type: 'array' });
-                        let textParts = [];
-                        wb.SheetNames.forEach(sn => {
-                            const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sn]).trim();
-                            if (csv) textParts.push(`=== 工作表: ${sn} ===\n${csv}`);
+
+                        // 限制讀取列數並略過樣式/公式，避免空白格式欄列 (XFD1048576) 導致 Out of Memory
+                        let wb = XLSX.read(buf, {
+                            type: 'array',
+                            cellFormula: false,
+                            cellHTML: false,
+                            cellStyles: false,
+                            cellNF: false,
+                            sheetRows: 500
                         });
-                        const excelText = textParts.join('\n\n');
+                        const sheetCount = wb.SheetNames.length;
+                        let textParts = [];
+                        let totalTextLen = 0;
+                        const MAX_EXCEL_TEXT = 30000;
+
+                        for (const sn of wb.SheetNames) {
+                            if (totalTextLen >= MAX_EXCEL_TEXT) break;
+                            const ws = wb.Sheets[sn];
+                            if (!ws || !ws['!ref']) continue;
+
+                            // 強制限制最大解析範圍（最多 500 列 × 50 欄），徹底防範空白欄列記憶體爆炸
+                            const range = XLSX.utils.decode_range(ws['!ref']);
+                            if (range.e.r > 499) range.e.r = 499;
+                            if (range.e.c > 49) range.e.c = 49;
+                            const safeRef = XLSX.utils.encode_range(range);
+
+                            const rows = XLSX.utils.sheet_to_json(ws, {
+                                header: 1,
+                                range: safeRef,
+                                blankrows: false,
+                                defval: ''
+                            });
+
+                            const cleanedLines = [];
+                            for (const row of rows) {
+                                if (!Array.isArray(row)) continue;
+                                // 去除尾端空白儲存格
+                                let lastNonEmpty = row.length - 1;
+                                while (lastNonEmpty >= 0 && String(row[lastNonEmpty] ?? '').trim() === '') {
+                                    lastNonEmpty--;
+                                }
+                                if (lastNonEmpty < 0) continue;
+                                const line = row.slice(0, lastNonEmpty + 1)
+                                    .map(v => String(v ?? '').replace(/\r?\n/g, ' ').trim())
+                                    .join(' | ');
+                                cleanedLines.push(line);
+                            }
+
+                            if (cleanedLines.length > 0) {
+                                const sheetBlock = `=== 工作表: ${sn} ===\n${cleanedLines.join('\n')}`;
+                                textParts.push(sheetBlock);
+                                totalTextLen += sheetBlock.length;
+                            }
+                        }
+
+                        // 立即釋放 SheetJS Workbook 記憶體，再解壓內嵌附圖
+                        wb = null;
+                        const excelText = textParts.join('\n\n').slice(0, MAX_EXCEL_TEXT);
                         const excelImages = [];
 
                         if (ext === 'xlsx' && typeof JSZip !== 'undefined') {
                             try {
                                 const zip = await JSZip.loadAsync(buf);
-                                const mediaFiles = Object.keys(zip.files).filter(k => k.startsWith('xl/media/') && /\.(png|jpe?g|webp)$/i.test(k));
+                                const mediaFiles = Object.keys(zip.files).filter(k =>
+                                    k.startsWith('xl/media/') && /\.(png|jpe?g|webp|bmp|gif)$/i.test(k)
+                                );
                                 for (const mf of mediaFiles.slice(0, 12)) {
-                                    const b64 = await zip.files[mf].async('base64');
-                                    const mExt = mf.split('.').pop().toLowerCase();
-                                    const mime = mExt === 'png' ? 'image/png' : (mExt === 'webp' ? 'image/webp' : 'image/jpeg');
-                                    excelImages.push({
-                                        name: mf.replace('xl/media/', ''),
-                                        base64: b64,
-                                        mimeType: mime,
-                                        dataUrl: `data:${mime};base64,${b64}`
-                                    });
+                                    try {
+                                        const blob = await zip.files[mf].async('blob');
+                                        const compressed = await compressImageBlobToJpeg(blob, 1280, 0.78);
+                                        excelImages.push({
+                                            name: mf.replace('xl/media/', ''),
+                                            base64: compressed.base64,
+                                            mimeType: compressed.mimeType,
+                                            dataUrl: compressed.dataUrl
+                                        });
+                                        // 讓出主執行緒，避免多張大圖同時處理造成瀏覽器無回應
+                                        await new Promise(r => setTimeout(r, 0));
+                                    } catch (imgErr) {
+                                        console.warn(`略過無法解碼之附圖 (${mf}):`, imgErr);
+                                    }
                                 }
                             } catch (zErr) {
                                 console.warn('擷取 xlsx 內嵌附圖失敗:', zErr);
@@ -1418,7 +1520,7 @@
                             isExcel: true,
                             excelText,
                             excelImages,
-                            sheetCount: wb.SheetNames.length
+                            sheetCount
                         };
 
                         proj.filesByStage[currentStage].push({
@@ -1427,12 +1529,12 @@
                             size: file.size,
                             type: 'excel',
                             layer: defaultLayer,
-                            metaNote: `${wb.SheetNames.length} 頁 / ${excelImages.length} 張附圖`
+                            metaNote: `${sheetCount} 頁 / ${excelImages.length} 張附圖`
                         });
-                        showToast(`已解析 Excel「${file.name}」（${wb.SheetNames.length} 頁、${excelImages.length} 張附圖）`, 'success');
+                        showToast(`已解析 Excel「${file.name}」（${sheetCount} 頁、${excelImages.length} 張附圖）`, 'success');
                     } catch (err) {
                         console.error('解析 Excel 失敗:', err);
-                        showToast(`解析「${file.name}」失敗，請確認格式`, 'error');
+                        showToast(`解析「${file.name}」失敗：${err.message || '請確認格式'}`, 'error');
                     }
                 } else {
                     const dataUrl = await new Promise((resolve) => {
